@@ -1,4 +1,4 @@
-# Patient Memory (working name)
+# PastPulse
 
 An AI agent that remembers every hospital patient, so any doctor on any shift knows
 what is different about *this* patient. Memory is powered by
@@ -142,11 +142,6 @@ each finding. They found five real bugs, which are now fixed and tested. See
     memory_test/                         paid test against the real Hindsight, with results
     docs/hindsight.md                    how Hindsight is used
     docs/band-review.md                  how Band was used
-
-## Change the name
-
-The name is not decided yet. Change `NAME` in `frontend/src/brand.ts` and
-`backend/patient_memory/__init__.py`, then run `npm run build`.
 
 ## Change the dashboard
 
