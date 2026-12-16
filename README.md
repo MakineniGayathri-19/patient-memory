@@ -1,0 +1,133 @@
+# Patient Memory (working name)
+
+An AI agent that remembers every hospital patient, so any doctor on any shift knows
+what is different about *this* patient. Memory is powered by
+[Hindsight](https://github.com/vectorize-io/hindsight).
+
+> Demo with invented patients only. The ranges and rules have not been approved by a
+> doctor. The app never diagnoses or prescribes. The doctor always decides.
+
+## The idea
+
+Four heart patients have the same 17 test results, all "normal". The app asks the doctor
+to look at one patient's kidneys, another's blood and a third's sugar, and raises
+nothing for the fourth. The only difference is what it remembers about each of them.
+
+| Without memory | With memory |
+|---|---|
+| ![All 17 results are in range](docs/images/without-memory.png) | ![Creatinine is rising, as it did before the acute kidney injury](docs/images/with-memory.png) |
+
+## Watch it learn
+
+Press **Watch it learn** to replay a patient's memory from empty, one record at a time.
+Today's results never change, but the advice gets better as the memory grows. After a
+doctor clears an alert, that decision becomes part of the memory too.
+
+![The memory of one patient growing from empty to a useful warning](docs/images/watch-it-learn.png)
+
+More detail: [how Hindsight is used](docs/hindsight.md).
+
+## Who does what
+
+| Step | Done by |
+|---|---|
+| Is a result out of range, or moving the wrong way? | Code |
+| What harmed this patient before, and what was it linked to? | **Hindsight** |
+| Is that cause present again today? | Code |
+| Has a doctor already cleared exactly this? | Code, from the doctor's saved decision |
+
+Hindsight never sees today's results when it reports the past. In an early version it
+did, and it dismissed real warnings because the numbers were "in range".
+
+## The lights
+
+| Light | Meaning |
+|---|---|
+| Green | In range |
+| Orange | In range, but near a limit (the last quarter of the range), or moving as it did before a past problem |
+| Red | Out of range |
+
+Each light also has an icon and a word, so it does not depend on colour alone.
+
+## How Hindsight is used
+
+- **One memory bank per patient**, so histories never mix.
+- **Retain:** hospital records and doctors' decisions, in Indian time.
+- **Reflect:** one structured question about past harm, asked twice. Either answer can
+  raise an alert, but both must be readable before the patient is shown as clear.
+- **Evidence:** alerts link back to the original hospital record.
+- **Corrections:** a doctor can mark a remembered event as wrong. It stops raising
+  alerts, and the correction is remembered too.
+
+## What happens when something goes wrong
+
+| Problem | What the app does |
+|---|---|
+| Hindsight is down or out of credits | Says memory is unavailable, never "nothing to review", and keeps earlier alerts |
+| The AI gets a date wrong | Fixes it from the original record, or marks it as not confirmed |
+| The AI describes something not in the file | Still shows the alert, and says that no record supports it |
+| The AI files an event under the wrong body system | Also matches it by the tests it mentions |
+| Someone types an impossible number, or one that is already saved | Refuses it, or asks before replacing it |
+| The backend stops | Locks the page, explains why, and reconnects by itself |
+| Another website tries to use the app | Is refused, so it cannot read data or spend credits |
+| A change needs to be traced | Activity shows who changed what, and when |
+| The database is damaged | A copy is saved on each day the app is started, and the last 7 are kept |
+
+## Run it
+
+    bash backend.sh          # practice mode, free
+    bash backend.sh live     # real Hindsight, about $0.10 per history check
+    bash backend.sh test     # free tests
+
+Then open http://127.0.0.1:8010 for the dashboard, or add `/docs` for the raw API. Live mode needs a Hindsight API key. `bash memory_test.sh`
+asks for it once and saves it in the hidden file `.env`, which is never uploaded.
+
+A history is read again only when a record, medicine, decision or correction is added. New lab
+results are compared for free. The app stops after 60 questions ($3) in total. Set
+`MAX_QUESTIONS` to change that.
+
+## Test results with the real Hindsight
+
+| Version | Score | What we learned |
+|---|---|---|
+| One broad question | 6/7 | Missed a past bleed |
+| One question per body system | 12/21 | Found the past event, then dismissed it |
+| Hindsight reports, code decides | 19/21 | False alarms, and dates off by a day |
+| Ranges and time zone added | 20/21 | A rule of ours discarded a correct answer |
+| Current | 21/21 | Same 5 patients, 3 rounds each, plus learning from the doctor |
+
+This is a small test on invented patients, and not proof of medical safety.
+
+## Files
+
+    backend/patient_memory/clinical.py   medical rules, no AI
+    backend/patient_memory/memory.py     Hindsight, and the free practice memory
+    backend/patient_memory/grounding.py  traces what the AI said back to the original records
+    backend/patient_memory/agent.py      joins numbers, memory and decisions, and the replay
+    backend/patient_memory/store.py      SQLite database
+    backend/patient_memory/api.py        web API
+    backend/patient_memory/seed.py       sample patients
+    backend/tests/                       free tests
+    frontend/src/                        dashboard: React 19, TypeScript, Lucide, Motion
+    frontend/dist/                       the built dashboard, served by the backend
+    memory_test/                         paid test against the real Hindsight, with results
+    docs/hindsight.md                    how Hindsight is used
+
+## Change the name
+
+The name is not decided yet. Change `NAME` in `frontend/src/brand.ts` and
+`backend/patient_memory/__init__.py`, then run `npm run build`.
+
+## Change the dashboard
+
+Needs Node 22 or newer, with the backend running in another Terminal tab:
+
+    cd frontend
+    npm install
+    npm run dev      # live preview while you edit
+    npm run build    # checks the types and updates frontend/dist
+
+## Not done yet
+
+Report upload, logins and shared learning between patients. There are no
+logins, so run it only on your own computer.

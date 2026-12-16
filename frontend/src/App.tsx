@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  BrainCircuit, CircleCheck, CircleDashed, ClipboardList, GraduationCap, History, LoaderCircle, Moon, Plus, Search, Sun,
+  TriangleAlert, Unplug, UserPlus,
+} from 'lucide-react'
+import { api, ApiError } from './api'
+import { BACKEND_VERSION, NAME } from './brand'
+import {
+  ClearDialog, HandoverDialog, NoteDialog, PatientDialog, ResultsDialog, TreatmentDialog, WrongDialog,
+} from './dialogs'
+import { dollars, inRange, list } from './format'
+import Patient, { type ReplayState } from './Patient'
+import type {
+  Alert, Card, HandoverNote, PatientView, RememberedEvent, TestInfo, Usage,
+} from './types'
+
+export type DialogState =
+  | { type: 'clear'; alert: Alert }
+  | { type: 'wrong'; event: RememberedEvent }
+  | { type: 'results' }
+  | { type: 'note' }
+  | { type: 'patient' }
+  | { type: 'treatment' }
+  | { type: 'handover'; note: HandoverNote }
+
+function wardStatus(card: Card, memoryOn: boolean) {
+  const out = { tone: 'danger', Icon: TriangleAlert, text: 'Out of range' }
+  if (!memoryOn) return inRange(card) ? { tone: 'clear', Icon: CircleCheck, text: 'In range' } : out
+  return {
+    review: { tone: inRange(card) ? 'watch' : 'danger', Icon: History, text: `Review ${list([...new Set(card.alerts)])}` },
+    clear: { tone: 'clear', Icon: CircleCheck, text: 'Nothing to review' },
+    not_checked: { tone: 'plain', Icon: CircleDashed, text: 'Memory not read' },
+    memory_unavailable: { tone: 'danger', Icon: Unplug, text: 'Memory unavailable' },
+  }[card.status]
+}
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('theme') ?? 'night' } catch { return 'night' }
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { localStorage.setItem('theme', theme) } catch { /* private window */ }
+  }, [theme])
+  return [theme, () => setTheme(theme === 'night' ? 'day' : 'night')] as const
+}
+
+export default function App() {
+  const [theme, switchTheme] = useTheme()
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [cards, setCards] = useState<Card[]>([])
+  const [tests, setTests] = useState<TestInfo[]>([])
+  const [selected, setSelected] = useState(() => decodeURIComponent(location.hash.slice(1)))
+  const [view, setView] = useState<PatientView | null>(null)
+  const [memoryOn, setMemoryOn] = useState(true)
+  const [reading, setReading] = useState('') // id of the patient whose memory is being read
+  const [error, setError] = useState('')
+  const [offline, setOffline] = useState(false)
+  const [dialog, setDialog] = useState<DialogState | null>(null)
+  const [search, setSearch] = useState('')
+  const [replay, setReplay] = useState<ReplayState | null>(null)
+  const current = useRef(selected)
+
+  // A slow reply must not replace the patient the doctor has opened since.
+  const show = useCallback((id: string, next: PatientView) => {
+    if (current.current === id) setView(next)
+  }, [])
+
+  const refresh = useCallback(async () => {
+    const [newUsage, newCards] = await Promise.all([api.status(), api.patients()])
+    setUsage(newUsage)
+    setCards(newCards)
+    return newCards
+  }, [])
+
+  const open = useCallback(async (id: string) => {
+    if (current.current !== id) setReplay(null)
+    current.current = id
+    setSelected(id)
+    history.replaceState(null, '', `#${encodeURIComponent(id)}`)
+    show(id, await api.patient(id))
+  }, [show])
+
+  const attempt = useCallback(async (work: () => Promise<unknown>) => {
+    try {
+      await work()
+      setError('')
+      setOffline(false)
+    } catch (problem) {
+      setError((problem as Error).message)
+      setOffline(problem instanceof ApiError && problem.status === 0)
+    }
+  }, [])
+
+  const start = useCallback(() => attempt(async () => {
+    const [newCards, newTests] = await Promise.all([refresh(), api.tests()])
+    setTests(newTests)
+    const first = newCards.find((card) => card.id === current.current) ?? newCards[0]
+    if (first) await open(first.id)
+  }), [attempt, open, refresh])
+  useEffect(() => { start() }, [start])
+
+  // Keep trying while the backend is out of reach.
+  useEffect(() => {
+    if (!offline) return
+    const timer = setInterval(start, 4000)
+    return () => clearInterval(timer)
+  }, [offline, start])
+
+  // Another doctor may have changed something, so look again when this tab is reopened.
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible') start()
+    }
+    document.addEventListener('visibilitychange', again)
+    window.addEventListener('online', again)
+    return () => {
+      document.removeEventListener('visibilitychange', again)
+      window.removeEventListener('online', again)
+    }
+  }, [start])
+
+  const readMemory = (ids: string[]) => attempt(async () => {
+    try {
+      for (const id of ids) {
+        setReading(id)
+        show(id, await api.check(id))
+        await refresh()
+      }
+    } finally {
+      setReading('')
+    }
+  })
+
+  // Dialogs show their own errors, so this lets a failure pass through.
+  const save = (send: (id: string, body: never) => Promise<PatientView>) => async (body: unknown) => {
+    const id = view!.patient.id
+    show(id, await send(id, body as never))
+    await refresh()
+  }
+
+  async function addPatient(body: unknown) {
+    const next = await api.addPatient(body)
+    await refresh()
+    setSearch('')
+    await open(next.patient.id)
+  }
+
+  const watch = () => attempt(async () => {
+    const id = selected
+    const steps = await api.learning(id)
+    if (current.current !== id) return
+    setMemoryOn(true)
+    setReplay({ steps, at: 0 })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+  const step = useCallback((at: number) => setReplay((now) => now && { ...now, at }), [])
+
+  const close = () => setDialog(null)
+  const cost = usage?.cost_per_history_check_usd ?? 0
+  const unread = cards.filter((card) => card.status === 'not_checked').map((card) => card.id)
+  const loading = view?.patient.id !== selected
+  const canReplay = Boolean(view?.history_up_to_date && view.records.length)
+  const listed = cards.filter((card) => card.name.toLowerCase().includes(search.trim().toLowerCase()))
+
+  return (
+    <div className={`app ${memoryOn ? 'with-memory' : 'without-memory'}`}>
+      <aside className="ward">
+        <h1 className="brand"><img src="/icon.svg" alt="" width={26} height={26} />{NAME}</h1>
+        {cards.length > 7 && (
+          <label className="search">
+            <Search size={17} aria-hidden="true" />
+            <input type="search" aria-label="Find a patient" placeholder="Find a patient"
+              value={search} onChange={(e) => setSearch(e.target.value)} />
+          </label>
+        )}
+        <nav aria-label="Patients">
+          {listed.length === 0 && search && <p className="empty">No patient has this name.</p>}
+          {listed.map((card) => {
+            const busy = reading === card.id
+            const { tone, Icon, text } = wardStatus(card, memoryOn)
+            return (
+              <button key={card.id} aria-current={card.id === selected || undefined}
+                onClick={() => attempt(() => open(card.id))}>
+                {card.id === selected && (
+                  <motion.i layoutId="chosen" className="chosen" transition={{ type: 'spring', duration: 0.45, bounce: 0.12 }} />
+                )}
+                <span className="who"><strong>{card.name}</strong>{card.age}</span>
+                <span className={`state ${tone}`}>
+                  {busy ? <LoaderCircle className="spin" size={16} /> : <Icon size={16} />}
+                  {busy ? 'Reading memory' : text}
+                </span>
+              </button>
+            )
+          })}
+        </nav>
+        <button className="ghost add-patient" onClick={() => setDialog({ type: 'patient' })}>
+          <UserPlus size={18} />Add a patient
+        </button>
+        {memoryOn && unread.length > 1 && (
+          <button className="read-all" disabled={Boolean(reading)} onClick={() => readMemory(unread)}>
+            <BrainCircuit size={19} />
+            <span>Read memory for {unread.length} patients{cost > 0 && <small>Up to {dollars(cost * unread.length)}</small>}</span>
+          </button>
+        )}
+        {usage && (
+          <p className="mode">
+            <strong>{usage.mode === 'practice' ? 'Practice mode' : 'Live memory'}</strong>
+            {usage.mode === 'practice' ? 'Free, with sample answers' : `${dollars(usage.estimated_cost_usd)} of credit used`}
+          </p>
+        )}
+      </aside>
+
+      <main aria-busy={loading}>
+        {error && (
+          <div className="notice problem" role="alert">
+            <Unplug size={22} />
+            <p>{error}{view && ' The page still shows what was loaded before.'}</p><button onClick={start}>Try again</button>
+          </div>
+        )}
+        {usage && usage.version !== BACKEND_VERSION && (
+          <div className="notice problem" role="alert">
+            <TriangleAlert size={22} />
+            <p>
+              The app was updated while it was running, so some results may be shown wrongly.
+              In Terminal, press Ctrl + C, start it again, then reload this page.
+            </p>
+          </div>
+        )}
+        {/* Locked while another patient is opening, so nothing is saved to the wrong one. */}
+        <div className="sheet" inert={loading}>
+          <div className="toolbar">
+            <div className="switch" role="group" aria-label="Memory">
+              {[false, true].map((on) => (
+                <button key={String(on)} aria-pressed={memoryOn === on} onClick={() => { setMemoryOn(on); setReplay(null) }}>
+                  {memoryOn === on && (
+                    <motion.i layoutId="switch" className="thumb" transition={{ type: 'spring', duration: 0.5, bounce: 0.15 }} />
+                  )}
+                  <span>{on && <BrainCircuit size={18} />}{on ? 'With memory' : 'Without memory'}</span>
+                </button>
+              ))}
+            </div>
+            <div className="tools">
+              <button className="watch-it" onClick={watch} disabled={Boolean(replay) || !canReplay}
+                title={canReplay ? 'Replay this patient’s memory, one record at a time'
+                  : 'Read this patient’s memory first. A patient needs at least one record.'}>
+                <GraduationCap size={19} />Watch it learn
+              </button>
+              <button disabled={Boolean(replay)} onClick={() => attempt(async () => {
+                setDialog({ type: 'handover', note: await api.handover(selected) })
+              })}><ClipboardList size={18} />Handover</button>
+              <button disabled={Boolean(replay)} onClick={() => setDialog({ type: 'results' })}><Plus size={18} />Results</button>
+              <button disabled={Boolean(replay)} onClick={() => setDialog({ type: 'note' })}><Plus size={18} />Note</button>
+              <button className="icon" onClick={switchTheme}
+                aria-label={theme === 'night' ? 'Switch to day colours' : 'Switch to night colours'}>
+                {theme === 'night' ? <Sun size={19} /> : <Moon size={19} />}
+              </button>
+            </div>
+          </div>
+
+          {view ? (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={view.patient.id} initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+                <Patient view={view} memoryOn={memoryOn} cost={cost} busy={reading === view.patient.id}
+                  onRead={() => readMemory([view.patient.id])}
+                  onUndo={(correction) => attempt(() => save(api.undoCorrection)(correction.id))}
+                  onDialog={setDialog} replay={replay} onStep={step} onCloseReplay={() => setReplay(null)} />
+              </motion.div>
+            </AnimatePresence>
+          ) : !error && <p className="empty">Opening the ward…</p>}
+        </div>
+      </main>
+
+      {view && dialog?.type === 'clear' && (
+        <ClearDialog alert={dialog.alert} results={view.results} onClose={close} onSave={save(api.clearAlert)} />
+      )}
+      {dialog?.type === 'wrong' && <WrongDialog event={dialog.event} onClose={close} onSave={save(api.correct)} />}
+      {dialog?.type === 'results' && <ResultsDialog tests={tests} onClose={close} onSave={save(api.addResults)} />}
+      {dialog?.type === 'note' && (
+        <NoteDialog practice={usage?.mode === 'practice'} onClose={close} onSave={save(api.addRecord)} />
+      )}
+      {dialog?.type === 'patient' && <PatientDialog onClose={close} onSave={addPatient} />}
+      {view && dialog?.type === 'treatment' && (
+        <TreatmentDialog patient={view.patient} onClose={close} onSave={save(api.setTreatment)} />
+      )}
+      {dialog?.type === 'handover' && <HandoverDialog note={dialog.note} onClose={close} />}
+    </div>
+  )
+}

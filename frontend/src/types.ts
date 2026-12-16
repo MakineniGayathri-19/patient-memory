@@ -1,0 +1,109 @@
+// The shapes returned by the backend. See backend/patient_memory/agent.py.
+export interface Reading { date: string; value: number }
+
+export interface PastEvent {
+  body_system: string
+  what_happened: string
+  date: string
+  effect: string
+  harmed: boolean
+  linked_to: string[]
+  record_id: string | null // the hospital record it was traced to
+  date_confirmed: boolean // whether that record really has this date
+}
+
+export interface RememberedEvent extends PastEvent {
+  descriptions: string[]
+  correction: Correction | null
+}
+
+export interface Correction { id: string; doctor: string; note: string }
+
+export interface Trend {
+  test: string
+  unit: string
+  low: number
+  high: number
+  now: Reading[]
+  past: Reading[]
+}
+
+export interface Alert {
+  kind: 'memory' | 'out_of_range'
+  system: string
+  tests: string[]
+  message: string
+  past_event: (PastEvent & { present_again: string[] }) | null
+  evidence: { memory: string; record: { date: string; text: string } | null }[]
+  trends: Trend[]
+}
+
+export interface Decision {
+  doctor: string
+  note: string
+  limit_test: string | null
+  limit_side: 'below' | 'above' | null
+  limit_value: number | null
+}
+
+export interface Result {
+  name: string
+  system: string
+  unit: string
+  low: number
+  high: number
+  readings: Reading[]
+  in_range: boolean
+  near_limit: boolean
+  drift: Reading[]
+}
+
+export type Status = 'review' | 'clear' | 'not_checked' | 'memory_unavailable'
+
+export interface Person {
+  id: string
+  name: string
+  age: number
+  sex: string
+  summary: string
+  exposures: string[]
+}
+
+export interface PatientView {
+  patient: Person
+  status: Status
+  history_up_to_date: boolean
+  memory_error: string
+  alerts: Alert[]
+  cleared: (Alert & { cleared_by: Decision })[]
+  without_memory: string
+  results: Result[]
+  past_events: RememberedEvent[]
+  records: { id: string; date: string; kind: string; text: string }[]
+  activity: { who: string; what: string; at: string }[]
+}
+
+// One step of the replay: what the agent could say once it knew this record.
+export interface Lesson extends Pick<PatientView, 'status' | 'alerts' | 'cleared' | 'past_events'> {
+  record: { date: string; kind: string; text: string } | null // null before the first record
+  learned: string[]
+}
+
+export interface Card extends Person {
+  status: Status
+  alerts: string[]
+  without_memory: string
+}
+
+export interface Usage {
+  version?: number // missing in the first version of the backend
+  mode: 'practice' | 'live'
+  questions_used: number
+  questions_allowed: number
+  estimated_cost_usd: number
+  cost_per_history_check_usd: number
+}
+
+export interface TestInfo { name: string; system: string; unit: string }
+
+export interface HandoverNote { title: string; summary: string; points: string[] }
