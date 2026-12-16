@@ -1,8 +1,9 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { Check, Copy, Plus, X } from 'lucide-react'
-import { ApiError } from './api'
-import { capital, isRising, showDate, showUnit, today } from './format'
-import type { Alert, HandoverNote, Person, RememberedEvent, Result, TestInfo } from './types'
+import { type DragEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { Check, Copy, FileCheck, FileUp, Plus, X } from 'lucide-react'
+import { api, ApiError } from './api'
+import { capital, isRising, showDate, today } from './format'
+import type { Alert, HandoverNote, Person, RememberedEvent, Report, Result, TestInfo } from './types'
 
 type Form = Record<string, string>
 type Save = (body: unknown) => Promise<void>
@@ -164,37 +165,127 @@ export function WrongDialog({ event, onClose, onSave }: {
   )
 }
 
-export function ResultsDialog({ tests, onClose, onSave }: {
-  tests: TestInfo[]; onClose: () => void; onSave: Save
-}) {
-  const [rows, setRows] = useState([0])
-  const [conflict, setConflict] = useState(false) // a different number is already saved
+interface Row { key: number; test: string; value: string; line?: string; why?: string }
+
+// A place to drop the laboratory's PDF. It fills the form, and a person checks it.
+function ReportDrop({ busy, onFile }: { busy: boolean; onFile: (file: File) => void }) {
+  const [over, setOver] = useState(false)
+  const drop = (event: DragEvent) => {
+    event.preventDefault()
+    setOver(false)
+    const file = event.dataTransfer.files[0]
+    if (file && !busy) onFile(file)
+  }
   return (
-    <FormDialog title="Add results" action="Add results" onClose={onClose}
-      onSave={async (form) => {
+    <label className={`drop ${over ? 'over' : ''} ${busy ? 'reading' : ''}`} onDrop={drop}
+      onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}>
+      <FileUp size={24} aria-hidden="true" />
+      <span><strong>{busy ? 'Reading the report…' : 'Drop a lab report here, or choose a PDF'}</strong>
+        It fills in the form for you to check. You can also type the results.</span>
+      <input type="file" accept="application/pdf,.pdf" disabled={busy}
+        onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.target.value = '' }} />
+    </label>
+  )
+}
+
+export function ResultsDialog({ patient, tests, onClose, onSave }: {
+  patient: Person; tests: TestInfo[]; onClose: () => void; onSave: Save
+}) {
+  const nextKey = useRef(1)
+  const blank = (test: string): Row => ({ key: nextKey.current++, test, value: '' })
+  const [rows, setRows] = useState<Row[]>([{ key: 0, test: tests[0]?.name ?? '', value: '' }])
+  const [date, setDate] = useState(today())
+  const [report, setReport] = useState<(Report & { file: string }) | null>(null)
+  const [reading, setReading] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [conflict, setConflict] = useState(false) // a different number is already saved
+
+  // A file dropped beside the box must not make the browser leave the page.
+  useEffect(() => {
+    const stop = (event: Event) => event.preventDefault()
+    window.addEventListener('dragover', stop)
+    window.addEventListener('drop', stop)
+    return () => {
+      window.removeEventListener('dragover', stop)
+      window.removeEventListener('drop', stop)
+    }
+  }, [])
+
+  const change = (key: number, part: Partial<Row>) =>
+    setRows((all) => all.map((row) => (row.key === key ? { ...row, ...part } : row)))
+
+  async function read(file: File) {
+    setReading(true)
+    setProblem('')
+    try {
+      const found = await api.readReport(patient.id, file)
+      const unclear = new Map(found.unclear.map((u) => [u.test, u])) // one row for each test
+      setReport({ ...found, file: file.name })
+      setConflict(false)
+      setDate(found.date ?? '')
+      setRows([
+        ...[...unclear.values()].map((u) => ({ ...blank(u.test), line: u.line, why: u.why })),
+        ...found.found.map((f) => ({ ...blank(f.test), value: String(f.value), line: f.line })),
+      ])
+    } catch (error) {
+      setProblem((error as Error).message)
+    } finally {
+      setReading(false)
+    }
+  }
+
+  return (
+    <FormDialog title={`Add results for ${patient.name}`} action={report ? 'Save checked results' : 'Add results'}
+      onClose={onClose} onSave={async (form) => {
         const values: Record<string, number> = {}
-        for (const row of rows) {
-          const name = form[`test${row}`]
-          if (name in values) throw new Error(`${capital(name)} is entered twice. Keep one of them.`)
-          values[name] = Number(form[`value${row}`])
+        for (const { test, value } of rows) {
+          if (test in values) throw new Error(`${capital(test)} is entered twice. Keep one of them.`)
+          values[test] = Number(value)
         }
         try {
-          await onSave({ date: form.date, values, entered_by: form.entered_by, replace: 'replace' in form })
-        } catch (problem) {
-          if (problem instanceof ApiError && problem.status === 409) setConflict(true)
-          throw problem
+          await onSave({ date, values, entered_by: form.entered_by, replace: 'replace' in form })
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409) setConflict(true)
+          throw error
         }
       }}>
-      <label>Date of the results<input name="date" type="date" required defaultValue={today()} /></label>
-      {rows.map((row) => (
-        <div className="result-row" key={row}>
-          <label>Test<select name={`test${row}`} defaultValue={tests[row % tests.length]?.name}>
-            {tests.map((t) => <option key={t.name} value={t.name}>{capital(t.name)} ({showUnit(t.unit)})</option>)}
-          </select></label>
-          <label>Value<input name={`value${row}`} type="number" step="any" required /></label>
-        </div>
-      ))}
-      <button type="button" className="ghost" onClick={() => setRows([...rows, rows.at(-1)! + 1])}>
+      <ReportDrop busy={reading} onFile={read} />
+      {problem && <p className="form-error" role="alert">{problem}</p>}
+      {report && (
+        <p className="read-note" role="status">
+          <FileCheck size={18} aria-hidden="true" />
+          <span><strong>{report.found.length} {report.found.length === 1 ? 'result' : 'results'} read from {report.file}.</strong>{' '}
+            Check each one against the report.
+            {report.found.length < rows.length && ' The ones marked in orange need you to type the number.'}
+            {!report.date && ' The report shows no date, so please enter it.'}</span>
+        </p>
+      )}
+      {report?.right_patient === false && (
+        <label className="check wrong-patient">
+          <input type="checkbox" required />
+          <span><strong>This report says {report.printed_name}, but you have {patient.name} open.</strong>{' '}
+            Tick only if you are sure it belongs to {patient.name}.</span>
+        </label>
+      )}
+      <label>Date of the results<input name="date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <div className="result-rows">
+        {rows.map((row, i) => (
+          <motion.div className={`result-row ${row.why ? 'unclear' : ''}`} key={row.key}
+            initial={report ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: Math.min(i, 12) * 0.035 }}>
+            <label><span className={i ? 'hidden' : ''}>Test</span><select name={`test${i}`} value={row.test} onChange={(e) => change(row.key, { test: e.target.value })}>
+              {tests.map((t) => <option key={t.name} value={t.name}>{capital(t.name)} ({t.unit})</option>)}
+            </select></label>
+            <label><span className={i ? 'hidden' : ''}>Value</span><input name={`value${i}`} type="number" step="any" required value={row.value}
+              onChange={(e) => change(row.key, { value: e.target.value })} /></label>
+            <button type="button" className="icon ghost" aria-label={`Remove ${row.test}`} disabled={rows.length === 1}
+              onClick={() => setRows(rows.filter((r) => r.key !== row.key))}><X size={17} /></button>
+            {row.line && <small>{row.why && <strong>{row.why}. </strong>}In the report: {row.line}</small>}
+          </motion.div>
+        ))}
+      </div>
+      <button type="button" className="ghost" disabled={rows.length === tests.length}
+        onClick={() => setRows([...rows, blank(tests.find((t) => rows.every((r) => r.test !== t.name))!.name)])}>
         <Plus size={17} />Add another test
       </button>
       <EnteredBy />

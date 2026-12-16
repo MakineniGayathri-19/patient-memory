@@ -394,11 +394,44 @@ textarea { resize: vertical; }
 .check { display: flex; align-items: center; gap: 10px; }
 .check input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--accent); }
 .limit { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 10px; }
-.result-row { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.result-rows { display: grid; gap: 14px; }
+.result-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 34px; gap: 4px 10px; align-items: end; }
+.result-row .icon { min-width: 0; width: 34px; min-height: 46px; padding: 0; justify-self: end; }
+.result-row label { position: relative; gap: 0; }
+.result-row label span { margin-bottom: 5px; }
+.result-row small { grid-column: 1 / -1; font-size: 0.84rem; color: var(--soft); overflow-wrap: anywhere; }
+.result-row.unclear input { border-color: var(--watch); box-shadow: 0 0 0 1px var(--watch); }
+.result-row.unclear small strong { color: var(--watch); font-weight: 550; }
+.drop {
+  position: relative; display: flex; align-items: center; gap: 15px; padding: 17px 18px; cursor: pointer; overflow: hidden;
+  font-weight: 400; font-size: 0.92rem; line-height: 1.4; color: var(--soft);
+  background: var(--ground); border: 1.5px dashed var(--soft); border-radius: 12px; transition: border-color 0.2s, background-color 0.2s;
+}
+.drop svg { flex: none; color: var(--accent-ink); transition: translate 0.2s; }
+.drop strong { display: block; font-size: 1rem; font-weight: 570; color: var(--ink); }
+.drop input { position: absolute; inset: 0; opacity: 0; min-height: 0; height: 100%; cursor: pointer; }
+.drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--ground)); }
+.drop.over svg { translate: 0 -4px; }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop.reading::after {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 28%, transparent), transparent);
+  animation: scan 1s linear infinite;
+}
+@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+dialog form .read-note { display: flex; gap: 10px; margin: 0; line-height: 1.4; }
+.read-note svg { flex: none; margin-top: 2px; color: var(--good); }
+.read-note strong { color: var(--ink); font-weight: 570; }
+.wrong-patient { align-items: flex-start; padding: 13px 15px; font-weight: 400; line-height: 1.4; border: 1.5px solid var(--danger); border-radius: 10px; }
+.wrong-patient input { flex: none; margin-top: 2px; }
+.wrong-patient strong { color: var(--danger); font-weight: 570; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 dialog form .ghost { justify-self: start; padding-left: 0; }
 dialog form .form-error { color: var(--danger); font-weight: 520; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+/* Saving stays in reach when the form is long. */
+form .actions { position: sticky; bottom: -26px; z-index: 1; margin: 0 -26px -26px; padding: 14px 26px 22px; background: var(--panel); border-top: 1px solid var(--rule); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .handover { margin: 14px 0 20px; }
 .handover li { border-top: 1px solid var(--rule); padding: 11px 0; }
 

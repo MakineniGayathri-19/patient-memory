@@ -83,6 +83,15 @@ export interface PatientView {
   activity: { who: string; what: string; at: string }[]
 }
 
+// What was read from a lab report. Nothing is saved until a person confirms it.
+export interface Report {
+  date: string | null
+  printed_name: string | null
+  right_patient: boolean | null // null when the report shows no name
+  found: { test: string; value: number; line: string }[]
+  unclear: { test: string; line: string; why: string }[]
+}
+
 // One step of the replay: what the agent could say once it knew this record.
 export interface Lesson extends Pick<PatientView, 'status' | 'alerts' | 'cleared' | 'past_events'> {
   record: { date: string; kind: string; text: string } | null // null before the first record

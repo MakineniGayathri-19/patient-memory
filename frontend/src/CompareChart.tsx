@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useState } from 'react'
 import { motion } from 'motion/react'
 import { curve, line } from './curve'
-import { capital, daysBetween, isRising, number, showDate, showUnit, useWidth } from './format'
+import { capital, daysBetween, isRising, number, showDate, useWidth } from './format'
 import type { PastEvent, Reading, Trend } from './types'
 
 const HEIGHT = 350
@@ -45,7 +45,13 @@ export default function CompareChart({ trend, event }: { trend: Trend; event: Pa
   const rising = isRising(trend.now)
   const room = x(marked.day) - x(today.day)
   const label = marked.date === event.date ? capital(event.what_happened) : 'Last time'
-  const narrow = width < 480 // a phone
+  const zoneAtEnd = right - x(today.day) < 200 // no room for its title on the right
+  // If the past line has already left today's, today's number goes on the other side.
+  const [from, to] = [past[split], past[split + 1]]
+  const pastToday = goesOn
+    ? from.value + ((to.value - from.value) * (today.day - from.day)) / (to.day - from.day) : today.value
+  const apart = Math.abs(y(pastToday) - y(today.value)) > 8
+  const below = apart ? pastToday > today.value : !rising
   const nowLine = line(nowPoints)
 
   const known = [...new Set(all.map((p) => p.day))].sort((a, b) => a - b)
@@ -63,7 +69,7 @@ export default function CompareChart({ trend, event }: { trend: Trend; event: Pa
 
   return (
     <figure className="compare">
-      <figcaption>{capital(test)} <span>{showUnit(unit)}</span></figcaption>
+      <figcaption>{capital(test)} <span>{unit}</span></figcaption>
       <ul className="legend">
         <li><i className="key now" />This stay, from {showDate(trend.now[0].date)}</li>
         <li><i className="key past" />Last time, from {showDate(trend.past[0].date)}</li>
@@ -87,8 +93,8 @@ export default function CompareChart({ trend, event }: { trend: Trend; event: Pa
           {goesOn && (
             <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.75, duration: 0.5 }}>
               <rect x={x(today.day)} y={PAD.top} width={right - x(today.day)} height={floor - PAD.top} fill="url(#next-fade)" />
-              <text className="zone" x={narrow ? right : x(today.day) + 12} y={PAD.top - 14}
-                textAnchor={narrow ? 'end' : 'start'}>What happened next last time</text>
+              <text className="zone" x={zoneAtEnd ? right : x(today.day) + 12} y={PAD.top - 14}
+                textAnchor={zoneAtEnd ? 'end' : 'start'}>What happened next last time</text>
             </motion.g>
           )}
           <rect className="range" x={PAD.left} width={right - PAD.left} y={y(high)} height={y(low) - y(high)} rx="3" />
@@ -121,7 +127,7 @@ export default function CompareChart({ trend, event }: { trend: Trend; event: Pa
             transition={{ duration: 0.7, delay: 0.1, ease: 'easeInOut' }} />
 
           {now.map((p) => <circle key={p.day} className="now-dot" cx={x(p.day)} cy={y(p.value)} r={p === today ? 6.5 : 3.5} />)}
-          <text className="end" x={x(today.day) - 12} y={y(today.value) + (rising ? -16 : 32)} textAnchor="end">
+          <text className="end" x={x(today.day) - 12} y={y(today.value) + (below ? 32 : -16)} textAnchor="end">
             {number(today.value)}
           </text>
           <motion.g initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }}

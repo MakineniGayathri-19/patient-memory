@@ -12,12 +12,15 @@ from patient_memory.api import create_app
 from patient_memory.grounding import dates_in, ground
 from patient_memory.memory import (Answer, HindsightMemory, MemoryUnavailable, PracticeMemory,
                            build_question, is_readable, try_twice)
-from patient_memory.seed import CHART, EXPOSURES, event
+from patient_memory.seed import PATIENTS, event
 from patient_memory.store import Store
 
+EVERYONE = [patient["id"] for patient in PATIENTS]
+EXPOSURES = {patient["id"]: patient["exposures"] for patient in PATIENTS}
 EXPECTED = {"venkat": ("kidneys and salts", "2026-03-14"),
-            "suresh": ("blood and bleeding", "2026-03-15"),
-            "imran": ("blood sugar", "2026-03-13")}
+            "suresh": ("blood and bleeding", "2025-08-18"),
+            "anitha": ("blood and bleeding", "2024-05-18"),
+            "imran": ("blood sugar", "2026-06-07")}
 
 
 class FakeLive(PracticeMemory):
@@ -60,14 +63,54 @@ def check(app, patient_id):
     return reply.json()
 
 
-def test_same_chart_gives_different_answers(app):
-    for patient_id in ("venkat", "suresh", "imran", "prakash", "arjun"):
+def test_each_patient_gets_the_right_answer(app):
+    for patient_id in EVERYONE:
         view = check(app, patient_id)
-        assert view["without_memory"] == "All 17 results are in range."
-        found = [(a["system"], a["past_event"]["date"]) for a in view["alerts"]]
+        found = [(a["system"], a["past_event"]["date"]) for a in view["alerts"]
+                 if a["kind"] == "memory"]
         assert found == ([EXPECTED[patient_id]] if patient_id in EXPECTED else [])
+        if patient_id == "lakshmi":  # a first visit, with ordinary alerts only
+            assert {a["kind"] for a in view["alerts"]} == {"out_of_range"}
+            continue
+        assert view["without_memory"] == "All 17 results are in range."
         assert view["status"] == ("review" if patient_id in EXPECTED else "clear")
         assert all(alert["evidence"] for alert in view["alerts"])
+
+
+def test_same_creatinine_and_dye_but_only_venkat_is_warned(app):
+    """The matched pair: the past is the only thing that can explain the difference."""
+    venkat, prakash = check(app, "venkat"), check(app, "prakash")
+    this_stay = [[x["value"] for r in view["results"] if r["name"] == "creatinine"
+                  for x in r["readings"] if x["date"] >= "2026-12-01"]
+                 for view in (venkat, prakash)]
+    assert this_stay[0] == this_stay[1] == [0.9, 1.0, 1.1]
+    assert all("contrast dye" in view["patient"]["exposures"] for view in (venkat, prakash))
+    assert (venkat["status"], prakash["status"]) == ("review", "clear")
+
+
+def test_no_two_patients_have_the_same_chart():
+    charts = [tuple(map(tuple, patient["today"].values())) for patient in PATIENTS]
+    for i, one in enumerate(charts):
+        for other in charts[i + 1:]:
+            assert sum(a == b for a, b in zip(one, other, strict=True)) <= 1
+
+
+# The first five patients, on which Hindsight was tested. They shared one chart on
+# purpose, so that only memory could explain a different answer.
+FIRST_CHART = {
+    "creatinine": [0.9, 1.0, 1.1], "urea": [26, 30, 34],
+    "urine output": [1900, 1650, 1400], "sodium": [139, 138, 138],
+    "potassium": [4.1, 4.2, 4.4], "magnesium": [2.0, 2.0, 1.9],
+    "haemoglobin": [14.6, 14.1, 13.6], "platelets": [248, 241, 236],
+    "bedtime glucose": [168, 142, 118], "white cells": [7.8, 8.4, 8.1],
+    "CRP": [3, 4, 4], "temperature": [36.8, 36.9, 36.9],
+    "systolic blood pressure": [128, 124, 122], "pulse": [72, 76, 80],
+    "oxygen saturation": [98, 97, 97], "ALT": [28, 30, 29], "albumin": [4.1, 4.0, 4.0]}
+FIRST_EXPOSURES = ["contrast dye", "coronary stent", "aspirin", "clopidogrel",
+                   "atorvastatin", "insulin glargine 18 units"]
+FIRST_EXPECTED = {"venkat": ("kidneys and salts", "2026-03-14"),
+                  "suresh": ("blood and bleeding", "2026-03-15"),
+                  "imran": ("blood sugar", "2026-03-13")}
 
 
 def test_real_hindsight_answers_still_score_21_of_21():
@@ -88,14 +131,16 @@ def test_real_hindsight_answers_still_score_21_of_21():
         found = [(system, event["date"]) for system in clinical.SYSTEMS
                  if any(clinical.TESTS[test].system == system
                         and clinical.drift(test, days(*values), "male")
-                        for test, values in CHART.items())
+                        for test, values in FIRST_CHART.items())
                  for event in clinical.matching_events(system, line["history"],
-                                                       EXPOSURES)[:1]]
-        assert found == ([EXPECTED[name]] if name in EXPECTED else []), line["text"]
+                                                       FIRST_EXPOSURES)[:1]]
+        assert found == ([FIRST_EXPECTED[name]] if name in FIRST_EXPECTED else []), line["text"]
 
 
 def test_not_checked_is_never_shown_as_clear(app):
-    assert {card["status"] for card in app.get("/api/patients").json()} == {"not_checked"}
+    cards = {card["id"]: card["status"] for card in app.get("/api/patients").json()}
+    assert cards.pop("lakshmi") == "review"  # out of range needs no memory
+    assert set(cards.values()) == {"not_checked"}
 
 
 def test_history_is_paid_for_once(tmp_path):
@@ -192,14 +237,14 @@ def test_corrected_number_on_the_same_day_is_not_hidden(app):
 
 
 def test_out_of_range_needs_no_memory(app):
-    view = app.post("/api/patients/arjun/results", json={
+    view = app.post("/api/patients/lakshmi/results", json={
         "date": "2026-12-16", "values": {"potassium": 6.4}}).json()
-    assert view["alerts"][0]["kind"] == "out_of_range"
+    assert {"system": "kidneys and salts", "tests": ["potassium"]}.items() <= view["alerts"][0].items()
 
 
 @pytest.mark.parametrize("values", [{"potassium": 44}, {"sugar": 100}, {}])
 def test_bad_results_are_refused(app, values):
-    reply = app.post("/api/patients/arjun/results",
+    reply = app.post("/api/patients/lakshmi/results",
                      json={"date": "2026-12-15", "values": values})
     assert reply.status_code == 422
 
@@ -207,7 +252,7 @@ def test_bad_results_are_refused(app, values):
 def test_other_bad_requests(app):
     assert app.get("/api/patients/nobody").status_code == 404
     assert clear_suresh(app).status_code == 409  # no alert is open yet
-    assert app.post("/api/patients/arjun/results", json={
+    assert app.post("/api/patients/lakshmi/results", json={
         "date": "2099-01-01", "values": {"potassium": 4}}).status_code == 422
     check(app, "suresh")
     assert clear_suresh(app, {"test": "potassium", "side": "below",
@@ -216,13 +261,16 @@ def test_other_bad_requests(app):
 
 def test_new_patient_has_her_own_memory_and_ranges(app):
     view = app.post("/api/patients", json={
-        "name": "Lakshmi", "age": 60, "sex": "female", "summary": "Chest pain.",
+        "name": "Meena", "age": 60, "sex": "female", "summary": "Chest pain.",
         "exposures": ["aspirin"]}).json()
     patient_id = view["patient"]["id"]
     view = app.post(f"/api/patients/{patient_id}/results", json={
         "date": "2026-12-15", "values": {"haemoglobin": 12.4}}).json()
     assert view["without_memory"] == "The only result is in range."
-    assert check(app, patient_id)["past_events"] == []
+    assert view["status"] == "clear" and view["history_up_to_date"]  # nothing to read yet
+    view = app.post(f"/api/patients/{patient_id}/records", json={
+        "date": "2026-12-15", "text": "Fainted in 2020."}).json()
+    assert view["status"] == "not_checked"
 
 
 @pytest.mark.parametrize("name, values, found", [
@@ -258,33 +306,24 @@ def test_old_readings_do_not_make_a_drift():
 
 def test_alert_shows_how_it_went_last_time(app):
     expected = {"venkat": ("creatinine", 2.3), "suresh": ("haemoglobin", 8.9),
-                "imran": ("bedtime glucose", 48)}
+                "anitha": ("platelets", 48), "imran": ("bedtime glucose", 48)}
     for patient_id, (test, worst) in expected.items():
-        trend = check(app, patient_id)["alerts"][0]["trends"][0]
-        assert trend["test"] == test and len(trend["now"]) == 3
+        trend = next(t for t in check(app, patient_id)["alerts"][0]["trends"]
+                     if t["test"] == test)
+        assert len(trend["now"]) == 3
         assert len(trend["past"]) == 4 and trend["past"][-1]["value"] == worst
 
 
 def test_first_proof_describes_the_event_itself(app):
     for patient_id, detail in {"venkat": "2.3 mg/dL", "suresh": "black stools",
-                               "imran": "48 mg/dL"}.items():
+                               "anitha": "fell to 48", "imran": "48 mg/dL"}.items():
         evidence = check(app, patient_id)["alerts"][0]["evidence"]
         assert detail in evidence[0]["record"]["text"]
 
 
-def test_old_database_gets_the_march_numbers(tmp_path):
-    make(tmp_path)
-    store = Store(tmp_path / "test.db")
-    with store.connect() as db:
-        db.execute("DELETE FROM results WHERE date < '2026-04-01'")
-    view = make(tmp_path).get("/api/patients/suresh").json()
-    readings = next(r for r in view["results"] if r["name"] == "haemoglobin")["readings"]
-    assert len(readings) == 7
-
-
 def test_doctor_can_correct_the_history_and_undo_it(app):
     check(app, "suresh")
-    body = {"body_system": "blood and bleeding", "date": "2026-03-15",
+    body = {"body_system": "blood and bleeding", "date": "2025-08-18",
             "doctor": "Dr Rao", "note": "This belongs to another patient."}
     assert app.post("/api/patients/suresh/corrections",
                     json={**body, "date": "2020-01-01"}).status_code == 404
@@ -304,8 +343,8 @@ def test_doctor_can_correct_the_history_and_undo_it(app):
 
 
 def test_question_hides_todays_results():
-    question = build_question({"sex": "male", "exposures": EXPOSURES})
-    assert "contrast dye" in question and "13.6" not in question
+    question = build_question({"sex": "male", "exposures": EXPOSURES["venkat"]})
+    assert "contrast dye" in question and "14.9" not in question
 
 
 def test_live_memory_uses_hindsight_correctly(tmp_path, monkeypatch):
@@ -388,7 +427,7 @@ def test_untraceable_event_still_warns_but_says_so(tmp_path):
     made_up = event("blood and bleeding", "ruptured spleen", "2026-01-01",
                     "splenectomy", ["aspirin"])
     memory.replies = lambda good: [Answer(events=[made_up]), Answer()]
-    alert = check(make(tmp_path, memory), "prakash")["alerts"][0]
+    alert = check(make(tmp_path, memory), "suresh")["alerts"][0]
     assert alert["past_event"]["record_id"] is None and alert["evidence"] == []
 
 
@@ -432,19 +471,19 @@ def test_every_change_is_logged(app):
     clear_suresh(app)
     app.post("/api/patients/suresh/records", json={"date": "2026-12-15", "text": "Seen."})
     link = "/api/patients/suresh/exposures"
-    view = app.put(link, json={"exposures": [*EXPOSURES[:-1], "heparin"]}).json()
+    view = app.put(link, json={"exposures": [*EXPOSURES["suresh"][:-1], "heparin"]}).json()
     log = [item["what"] for item in view["activity"]]
-    assert len(log) == 4 and "Added: heparin." in log[0] and EXPOSURES[-1] in log[0]
+    assert len(log) == 4 and "Added: heparin." in log[0] and "amlodipine" in log[0]
 
 
 def test_saving_the_same_treatment_does_not_cost_a_new_read(app):
     check(app, "suresh")
-    view = app.put("/api/patients/suresh/exposures", json={"exposures": EXPOSURES}).json()
+    view = app.put("/api/patients/suresh/exposures", json={"exposures": EXPOSURES["suresh"]}).json()
     assert view["history_up_to_date"] is True
 
 
 def test_not_a_number_is_refused_cleanly(app):
-    reply = app.post("/api/patients/arjun/results", headers={"Content-Type": "application/json"},
+    reply = app.post("/api/patients/lakshmi/results", headers={"Content-Type": "application/json"},
                      content='{"date": "2026-12-15", "values": {"potassium": NaN}}')
     assert reply.status_code == 422 and reply.json()["detail"]
 
@@ -463,13 +502,13 @@ def test_other_websites_cannot_change_data_or_spend_credits(tmp_path):
 def test_browser_always_checks_for_a_new_version(app):
     assert app.get("/api/patients").headers["cache-control"] == "no-store"
     assert app.get("/").headers["cache-control"] == "no-cache"
-    assert app.get("/api/status").json()["version"] == 3
+    assert app.get("/api/status").json()["version"] == 5
 
 
 def test_backup_is_complete_and_old_ones_are_removed(tmp_path):
     app = make(tmp_path)
     folder = tmp_path / "backups"
-    assert len(Store(next(folder.glob("*.db"))).patients()) == 5
+    assert len(Store(next(folder.glob("*.db"))).patients()) == 6
     for day in range(10, 20):
         (folder / f"test-2026-01-{day}.db").touch()
     Store(tmp_path / "test.db").backup()
@@ -505,16 +544,18 @@ def learning(app, patient_id):
 
 
 def test_learning_starts_blank_and_ends_at_the_real_answer(app):
-    for patient_id in ("venkat", "suresh", "imran", "prakash", "arjun"):
+    for patient_id in EVERYONE:
         view = check(app, patient_id)
         steps = learning(app, patient_id)
         assert len(steps) == len(view["records"]) + 1
         assert steps[0]["record"] is None
-        assert steps[0]["alerts"] == steps[0]["past_events"] == steps[0]["learned"] == []
+        assert steps[0]["past_events"] == steps[0]["learned"] == []
+        assert all(a["kind"] == "out_of_range" for a in steps[0]["alerts"])
         for key in ("status", "alerts", "cleared", "past_events"):
             assert steps[-1][key] == view[key]
         # The warning appears only with the record that taught it.
-        assert [bool(s["alerts"]) for s in steps[:-1]] == [False] * (len(steps) - 1)
+        if patient_id in EXPECTED:
+            assert [bool(s["alerts"]) for s in steps] == [False] * (len(steps) - 1) + [True]
 
 
 def test_learning_never_shows_an_event_before_its_record(app):

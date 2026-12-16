@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -19,6 +20,7 @@ from . import NAME
 from .agent import Agent, LimitReached, NotReadYet, decision_text, say_date, signature
 from .clinical import SYSTEMS, TESTS
 from .memory import HindsightMemory, PracticeMemory
+from .report import MAX_BYTES, UnreadableReport, pdf_text, read_report
 from .seed import load_sample_patients
 from .store import Store
 
@@ -253,6 +255,20 @@ def create_app(store=None, memory=None, max_questions=None):
             + (f" (was {saved[name]:g})" if name in changed else "")
             for name, value in body.values.items()))
         return agent.view(patient_id)
+
+    @app.post("/api/patients/{patient_id}/report")
+    async def report(patient_id: Known, request: Request):
+        """Read a lab report (PDF). Nothing is saved until a person confirms it. Free."""
+        content = bytearray()
+        async for part in request.stream():
+            content += part
+            if len(content) > MAX_BYTES:
+                break  # pdf_text refuses it with a clear message
+        try:
+            text = await run_in_threadpool(pdf_text, bytes(content))
+            return read_report(text, store.patient(patient_id)["name"])
+        except UnreadableReport as error:
+            raise HTTPException(422, str(error)) from error
 
     @app.post("/api/patients/{patient_id}/records", status_code=201)
     def add_record(patient_id: Known, body: NewRecord):

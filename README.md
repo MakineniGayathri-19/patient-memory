@@ -9,9 +9,15 @@ what is different about *this* patient. Memory is powered by
 
 ## The idea
 
-Four heart patients have the same 17 test results, all "normal". The app asks the doctor
-to look at one patient's kidneys, another's blood and a third's sugar, and raises
-nothing for the fourth. The only difference is what it remembers about each of them.
+A result can be normal and still be a warning for one particular patient. The ward has
+six invented patients, each with their own illness, medicines, results and history. For
+five of them every result is in range. The app still asks the doctor to look at four of
+them, because today's results are moving the way they did before something went wrong.
+
+Venkat and Prakash are a matched pair: the same contrast dye on the same day, and the same
+creatinine of 0.9, 1.0 and 1.1. Venkat gets a warning, because that dye injured his
+kidneys in March. Prakash has had it before without harm, so the app stays quiet. The
+only thing that can explain the difference is memory.
 
 | Without memory | With memory |
 |---|---|
@@ -26,6 +32,17 @@ doctor clears an alert, that decision becomes part of the memory too.
 ![The memory of one patient growing from empty to a useful warning](docs/images/watch-it-learn.png)
 
 More detail: [how Hindsight is used](docs/hindsight.md).
+
+## Add a lab report
+
+Press **Results** and drop in the laboratory's PDF. Plain code reads the values and turns
+units such as lakh/cumm into the ones the app uses. It uses no AI and costs nothing.
+
+- Nothing is saved until a person has checked the form.
+- A missing or unknown unit is never guessed. That value is left for a person to type.
+- If the report names another patient, the app says so and will not save by accident.
+
+Try it with the invented reports in `sample_reports/`. Scans and photos are not read yet.
 
 ## Who does what
 
@@ -96,12 +113,15 @@ results are compared for free. The app stops after 60 questions ($3) in total. S
 | Ranges and time zone added | 20/21 | A rule of ours discarded a correct answer |
 | Current | 21/21 | Same 5 patients, 3 rounds each, plus learning from the doctor |
 
-This is a small test on invented patients, and not proof of medical safety.
+These scores come from the first five patients, who shared one identical chart on
+purpose. The six patients in the app now are new. This is a small test on invented
+patients, and not proof of medical safety.
 
 ## Files
 
     backend/patient_memory/clinical.py   medical rules, no AI
     backend/patient_memory/memory.py     Hindsight, and the free practice memory
+    backend/patient_memory/report.py     reads lab reports (PDF)
     backend/patient_memory/grounding.py  traces what the AI said back to the original records
     backend/patient_memory/agent.py      joins numbers, memory and decisions, and the replay
     backend/patient_memory/store.py      SQLite database
@@ -110,6 +130,7 @@ This is a small test on invented patients, and not proof of medical safety.
     backend/tests/                       free tests
     frontend/src/                        dashboard: React 19, TypeScript, Lucide, Motion
     frontend/dist/                       the built dashboard, served by the backend
+    sample_reports/                      invented lab reports to try
     memory_test/                         paid test against the real Hindsight, with results
     docs/hindsight.md                    how Hindsight is used
 
@@ -129,5 +150,5 @@ Needs Node 22 or newer, with the backend running in another Terminal tab:
 
 ## Not done yet
 
-Report upload, logins and shared learning between patients. There are no
+Reading scanned reports, logins and shared learning between patients. There are no
 logins, so run it only on your own computer.

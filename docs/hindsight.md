@@ -1,10 +1,21 @@
 # How Hindsight is used
 
-Four patients have the same 17 test results today, and every result is in range.
-Without memory, the app can only say "all in range" four times. With Hindsight it asks
-the doctor to look at Venkat's kidneys, Suresh's blood and Imran's sugar, and it raises
-nothing for Prakash. **Memory is the only thing that differs, so without it there is no
-product.**
+The ward has six patients with different illnesses, medicines and results. For five of
+them, all 17 results are in range, so without memory the app can only say "in range".
+With Hindsight it asks the doctor to look at four of them:
+
+| Patient | Moving inside the normal range | What memory adds |
+|---|---|---|
+| Venkat | Creatinine rising after contrast dye | The same dye injured his kidneys in March 2026 |
+| Suresh | Haemoglobin falling on diclofenac | He had a bleeding ulcer on it in August 2025 |
+| Anitha | Platelets falling on heparin | She had a heparin reaction in May 2024 |
+| Imran | Bedtime sugar falling on insulin | The same dose caused a severe low in June 2026 |
+| Prakash | Creatinine rising after contrast dye | He has had the dye before without harm, so no alert |
+
+**Venkat and Prakash are a matched pair.** Both had contrast dye on the same day, and
+their creatinine is the same: 0.9, 1.0, 1.1. Only Venkat gets a warning, and only his
+past can explain why. The sixth patient, Lakshmi, is on her first visit. She has nothing
+to remember yet, so she gets ordinary out-of-range alerts.
 
 ## The flow
 
@@ -68,6 +79,10 @@ mistake the app exists to prevent.
 | Hindsight reports the past, code decides | 19 of 21 |
 | Normal ranges and time zone added | 20 of 21 |
 | A rule of ours removed | **21 of 21** |
+
+These scores come from our first five patients. They shared one identical chart on
+purpose, so that only memory could explain a different answer. The six patients in the
+app now are new.
 
 So the work is now split. Hindsight is never shown today's results, and it only reports
 the past. Code compares the two. The question is asked twice, because one answer can

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { line } from './curve'
 import SystemIcon from './SystemIcon'
-import { capital, daysBetween, isRising, number, showDate, showUnit } from './format'
+import { capital, daysBetween, isRising, number, showDate } from './format'
 import type { Alert, Result } from './types'
 
 const W = 104
@@ -133,7 +133,7 @@ export default function Results({ signals, only }: { signals: Signals; only: Lev
                   title={`Latest reading ${showDate(last.date)}`}>
                   <th scope="row">
                     {capital(row.name)}
-                    <small>{number(row.low)} to {number(row.high)} {showUnit(row.unit)}</small>
+                    <small>{number(row.low)} to {number(row.high)} {row.unit}</small>
                   </th>
                   <td className="trace-cell"><Trace row={row} order={order} /></td>
                   <td className="value">

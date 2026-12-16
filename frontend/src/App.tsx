@@ -277,7 +277,9 @@ export default function App() {
         <ClearDialog alert={dialog.alert} results={view.results} onClose={close} onSave={save(api.clearAlert)} />
       )}
       {dialog?.type === 'wrong' && <WrongDialog event={dialog.event} onClose={close} onSave={save(api.correct)} />}
-      {dialog?.type === 'results' && <ResultsDialog tests={tests} onClose={close} onSave={save(api.addResults)} />}
+      {view && dialog?.type === 'results' && (
+        <ResultsDialog patient={view.patient} tests={tests} onClose={close} onSave={save(api.addResults)} />
+      )}
       {dialog?.type === 'note' && (
         <NoteDialog practice={usage?.mode === 'practice'} onClose={close} onSave={save(api.addRecord)} />
       )}

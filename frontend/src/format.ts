@@ -29,9 +29,6 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
 
 export const number = (value: number) => String(Number(value.toFixed(2)))
 
-// The backend keeps units in plain characters.
-export const showUnit = (unit: string) => ({ 'x10^9/L': '×10⁹/L', C: '°C' })[unit] ?? unit
-
 export const dollars = (value: number) => `$${value.toFixed(2)}`
 
 export function list(items: string[]): string {

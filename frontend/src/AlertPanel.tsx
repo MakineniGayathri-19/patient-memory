@@ -13,9 +13,10 @@ export function headline(alert: Alert): string {
   if (!event) return `${capital(list(alert.tests))} ${alert.tests.length > 1 ? 'are' : 'is'} out of range.`
   const same = comparable(alert)
   const trend = same ?? alert.trends[0]
-  const opening = `${capital(trend.test)} is ${isRising(trend.now) ? 'rising' : 'falling'}`
+  const many = /s$/.test(trend.test) // platelets, white cells
+  const opening = `${capital(trend.test)} ${many ? 'are' : 'is'} ${isRising(trend.now) ? 'rising' : 'falling'}`
   const ending = `${event.what_happened} on ${showDate(event.date)}.`
-  return same ? `${opening}, as it did before the ${ending}` : `${opening}. Remember the ${ending}`
+  return same ? `${opening}, as ${many ? 'they' : 'it'} did before the ${ending}` : `${opening}. Remember the ${ending}`
 }
 
 interface Props {

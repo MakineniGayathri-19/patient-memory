@@ -121,7 +121,7 @@ class Agent:
         patient = self.store.patient(patient_id)
         results = self._results(patient)
         records = self.store.records(patient_id)
-        history = self._grounded_history(patient_id, records)
+        history = self._history(patient, records)
         decisions = self.store.decisions(patient_id)
         found = self._judge(patient, results, history, records, decisions)
         alerts = found["alerts"]
@@ -161,7 +161,7 @@ class Agent:
         """
         patient = self.store.patient(patient_id)
         records = self.store.records(patient_id)
-        history = self._grounded_history(patient_id, records)
+        history = self._history(patient, records)
         if not self._is_current(patient, history):
             raise NotReadYet
         results = self._results(patient)
@@ -194,9 +194,12 @@ class Agent:
             before = set(events)
         return steps
 
-    def _grounded_history(self, patient_id, records):
+    def _history(self, patient, records):
         """What memory reported, with every event traced to its original record."""
-        history = self.store.history(patient_id)
+        if not records:  # a first visit: there is nothing to read, so nothing is missing
+            return {"version": patient["version"],
+                    "answers": [{"events": [], "memories": [], "error": ""}]}
+        history = self.store.history(patient["id"])
         if history:
             history["answers"] = [
                 {**answer, "events": [ground(event, records)

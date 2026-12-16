@@ -20,7 +20,7 @@ if [ ! -x .venv/bin/python ]; then
   done
   [ -x .venv/bin/python ] || { echo "Python 3.10 or newer is needed: https://www.python.org/downloads/"; exit 1; }
 fi
-.venv/bin/python -c 'import fastapi, uvicorn, hindsight_client, httpx, pytest' 2>/dev/null || {
+.venv/bin/python -c 'import fastapi, uvicorn, hindsight_client, httpx, pypdf, pytest' 2>/dev/null || {
   echo "Installing what the backend needs..."
   .venv/bin/python -m pip install -q --disable-pip-version-check -r backend/requirements.txt || exit 1
 }

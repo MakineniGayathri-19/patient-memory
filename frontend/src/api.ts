@@ -1,4 +1,4 @@
-import type { Card, HandoverNote, Lesson, PatientView, TestInfo, Usage } from './types'
+import type { Card, HandoverNote, Lesson, PatientView, Report, TestInfo, Usage } from './types'
 
 export class ApiError extends Error {
   status: number // 0 when the backend could not be reached
@@ -8,14 +8,14 @@ export class ApiError extends Error {
   }
 }
 
-// Every call to the backend goes through here.
+// Every call to the backend goes through here. A file is sent as it is.
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let reply: Response
   try {
     reply = await fetch(`/api${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body ? { 'Content-Type': body instanceof File ? 'application/pdf' : 'application/json' } : undefined,
+      body: body instanceof File ? body : body ? JSON.stringify(body) : undefined,
     })
   } catch {
     throw new ApiError('The backend is not running. Start it with backend.sh, then try again.', 0)
@@ -47,6 +47,7 @@ export const api = {
   check: (id: string) => call<PatientView>(`${patient(id)}/check`, 'POST'),
   learning: (id: string) => call<Lesson[]>(`${patient(id)}/learning`),
   handover: (id: string) => call<HandoverNote>(`${patient(id)}/handover`),
+  readReport: (id: string, file: File) => call<Report>(`${patient(id)}/report`, 'POST', file),
   addResults: (id: string, body: unknown) => call<PatientView>(`${patient(id)}/results`, 'POST', body),
   addRecord: (id: string, body: unknown) => call<PatientView>(`${patient(id)}/records`, 'POST', body),
   clearAlert: (id: string, body: unknown) => call<PatientView>(`${patient(id)}/decisions`, 'POST', body),

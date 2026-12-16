@@ -5,4 +5,4 @@ NAME = "Patient Memory"
 
 # Raise this here and in frontend/src/brand.ts when the dashboard needs something new
 # from the backend. The dashboard then asks for a restart if the backend is older.
-VERSION = 3
+VERSION = 5
