@@ -44,13 +44,18 @@ def is_date(text):
         return False
 
 
+def when(event):
+    """For sorting events by date. A vague date, such as "March 2024", counts as the oldest."""
+    return event["date"] if is_date(event["date"]) else ""
+
+
 def ground(event, records):
     """Add record_id to an event, and repair its date if the record settles it."""
     about = key_words([event["what_happened"], event["effect"]])
     matches = []
     for record in records:
-        if record["kind"] == "doctor's correction":
-            continue  # it quotes the wrong event, so it cannot support one
+        if record["kind"] != "hospital record":
+            continue  # decisions and corrections only talk about an event
         shared = len(about & key_words([record["text"]]))
         if shared:
             matches.append((event["date"] in dates_in(record), shared, record))
@@ -85,14 +90,17 @@ def settle(answers):
     events = [event for answer in answers for event in answer["events"]]
     systems = {}
     for event in events:
-        if event["record_id"] and event["body_system"].strip().lower() != "other":
-            systems.setdefault((event["record_id"], event["date"]), event["body_system"])
+        system = event["body_system"].strip().lower()
+        if event["record_id"] and system != "other":
+            systems.setdefault((event["record_id"], event["date"]), set()).add(system)
 
     def same_event(event):
         system = event["body_system"].strip().lower()
         if system == "other":
-            system = systems.get((event["record_id"], event["date"]), system)
-        return system.strip().lower(), event["date"], event["harmed"]
+            same_day = systems.get((event["record_id"], event["date"]), set())
+            if len(same_day) == 1:  # with two, choosing one would be a guess
+                system = next(iter(same_day))
+        return system, event["date"], event["harmed"]
 
     names = {}
     for event in events:

@@ -119,6 +119,12 @@ purpose. Hindsight has also read the histories of the patients in the app now, o
 kept as a free test. This is a small test on invented patients, and not proof of medical
 safety.
 
+## Reviewed with Band
+
+Two agents in Band Desktop reviewed the code: one looked for risks and the other checked
+each finding. They found five real bugs, which are now fixed and tested. See
+[what they found](docs/band-review.md).
+
 ## Files
 
     backend/patient_memory/clinical.py   medical rules, no AI
@@ -135,6 +141,7 @@ safety.
     sample_reports/                      invented lab reports to try
     memory_test/                         paid test against the real Hindsight, with results
     docs/hindsight.md                    how Hindsight is used
+    docs/band-review.md                  how Band was used
 
 ## Change the name
 

@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 
 from . import VERSION, clinical
-from .grounding import ground, is_date, key_words, settle
+from .grounding import ground, is_date, key_words, settle, when
 from .memory import PRICE_PER_QUESTION, MemoryUnavailable
 
 # Shown for the whole patient. Only "clear" means nothing was found.
@@ -276,7 +276,7 @@ class Agent:
                           if event_key(event) not in corrections]
                 if not events:
                     continue
-                event = max(events, key=lambda e: e["date"])
+                event = max(events, key=when)
                 tests = [name for name, test in clinical.TESTS.items()
                          if test.system == system]
                 about_event = key_words([event["what_happened"], event["effect"]])
@@ -366,7 +366,7 @@ class Agent:
                     continue
                 key = event_key(event)
                 events.setdefault(key, {**event, "correction": corrections.get(key)})
-        return sorted(events.values(), key=lambda e: e["date"], reverse=True)
+        return sorted(events.values(), key=when, reverse=True)
 
     def handover(self, patient_id):
         """A short summary for the next doctor. Free, and built only from known facts."""

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from patient_memory import clinical
 from patient_memory.api import create_app
-from patient_memory.grounding import dates_in, ground
+from patient_memory.grounding import dates_in, ground, settle
 from patient_memory.memory import (Answer, HindsightMemory, MemoryUnavailable, PracticeMemory,
                            build_question, is_readable, try_twice)
 from patient_memory.seed import PATIENTS, event
@@ -320,6 +320,9 @@ def test_new_patient_has_her_own_memory_and_ranges(app):
     ("creatinine", [0.9, 1.0, 1.0, 1.1], 4),         # a flat day in the middle
     ("creatinine", [0.9, 1.0, 0.98, 1.1], 4),        # a tiny step back
     ("creatinine", [1.2, 0.9, 1.0, 1.1], 3),         # only the rise after the fall
+    ("creatinine", [0.9, 1.0, 1.1, 1.05, 1.3], 5),   # one better day in a long climb
+    ("creatinine", [0.9, 1.2, 0.95, 1.2], 0),        # up and down, not a drift
+    ("creatinine", [0.9, 1.1, 1.3, 1.25], 0),        # already coming down
     ("haemoglobin", [13.6, 14.1, 14.6], 0),          # rising, which is not harmful
     ("creatinine", [0.9, 1.0, 1.1, 0.9], 0),         # already recovered
     ("haemoglobin", [14.6, 13.6], 0),                # too few readings
@@ -544,7 +547,7 @@ def test_other_websites_cannot_change_data_or_spend_credits(tmp_path):
 def test_browser_always_checks_for_a_new_version(app):
     assert app.get("/api/patients").headers["cache-control"] == "no-store"
     assert app.get("/").headers["cache-control"] == "no-cache"
-    assert app.get("/api/status").json()["version"] == 6
+    assert app.get("/api/status").json()["version"] == 7
 
 
 def test_backup_is_complete_and_old_ones_are_removed(tmp_path):
@@ -636,3 +639,42 @@ def test_untraceable_event_waits_for_the_last_step(tmp_path):
     check(app, "venkat")
     steps = learning(app, "venkat")
     assert [bool(s["past_events"]) for s in steps] == [False] * (len(steps) - 1) + [True]
+
+
+# ----------------------------------------------- found by two review agents in Band
+def test_short_causes_are_matched_as_whole_words():
+    assert clinical.present_now(["ACE"], ["ACE inhibitor"]) == ["ACE inhibitor"]
+    assert clinical.present_now(["dye"], ["contrast dye"]) == ["contrast dye"]
+    assert clinical.present_now(["ACE"], ["paracetamol", "acetazolamide"]) == []
+    assert clinical.present_now(["none", "n/a", ""], ["aspirin", "none"]) == []
+
+
+def test_doctors_decision_is_never_the_source_of_an_event():
+    decision = {"id": "d1", "date": "2026-12-15", "kind": "doctor's decision",
+                "text": "Dr Rao cleared them: bleeding stomach ulcer healed, no black "
+                        "stools, endoscopy normal, no transfusion needed."}
+    ulcer = event("blood and bleeding", "bleeding stomach ulcer", "March 2026",
+                  "black stools, endoscopy, transfusion")
+    found = ground(ulcer, [ULCER, decision])
+    assert (found["record_id"], found["date"]) == ("r2", "March 2026")
+    assert ground(ulcer, [decision])["record_id"] is None
+
+
+def test_vague_date_does_not_hide_the_newest_event(tmp_path):
+    memory = FakeLive()
+    old = event("blood and bleeding", "xylophone bleed", "March 2024", "quokka", ["aspirin"])
+    memory.replies = lambda good: [Answer(events=[*good.events, old])] * 2
+    view = check(make(tmp_path, memory), "suresh")
+    assert view["alerts"][0]["past_event"]["date"] == "2025-08-18"
+    assert view["past_events"][-1]["date"] == "March 2024"
+
+
+def test_two_problems_on_one_day_keep_their_own_names():
+    def found(system, what):
+        return {**event(system, what, "2025-01-01", "none"), "record_id": "r"}
+    events = settle([{"events": [found("kidneys and salts", "creatinine 2.3 mg/dL"),
+                                 found("blood and bleeding", "bleeding ulcer"),
+                                 found("other", "black stools")]}])[0]["events"]
+    assert [(e["body_system"], e["what_happened"]) for e in events] == [
+        ("kidneys and salts", "creatinine 2.3 mg/dL"),
+        ("blood and bleeding", "bleeding ulcer"), ("other", "black stools")]

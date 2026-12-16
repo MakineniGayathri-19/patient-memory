@@ -50,10 +50,12 @@ SYSTEMS = list(dict.fromkeys(test.system for test in TESTS.values()))
 
 # A result is drifting when, over at least three readings in the last two weeks, it
 # has moved in a harmful direction by this share of its normal range. Flat days and
-# tiny steps back are allowed, so a slow drift with a pause is still found.
+# small steps back are allowed, so one better reading does not hide a long climb. A step
+# back is small up to 5% of the range, or up to a quarter of the whole change.
 DRIFT_SHARE = 0.15
 DRIFT_DAYS = 14
 STEP_BACK_SHARE = 0.05
+STEP_BACK_OF_RISE = 0.25
 
 # A result turns orange when it is this close to a limit, as a share of its range.
 NEAR_LIMIT_SHARE = 0.25
@@ -80,6 +82,25 @@ def is_near_limit(name, value, sex):
     return near_high or near_low
 
 
+def is_worsening(points):
+    """Does this stretch get clearly worse, and is it still at its worst today?
+
+    points: shares of the normal range, where a higher number is more harmful.
+    """
+    # The tiny allowance keeps exactly 0.15 from failing by decimal rounding.
+    rise = points[-1] - points[0]
+    if rise < DRIFT_SHARE - 1e-9:
+        return False
+    if all(b - a >= -STEP_BACK_SHARE for a, b in zip(points, points[1:])):
+        return True  # only flat days and tiny steps back
+    worst = points[0]
+    for point in points:
+        worst = max(worst, point)
+        if worst - point > STEP_BACK_OF_RISE * rise + 1e-9:
+            return False  # a real recovery in between, so this is not one drift
+    return worst - points[-1] <= STEP_BACK_SHARE + 1e-9
+
+
 def drift(name, readings, sex):
     """Return the readings that show a harmful drift, or an empty list.
 
@@ -94,25 +115,30 @@ def drift(name, readings, sex):
     for sign in {"up": [1], "down": [-1], "both": [1, -1]}[test.harmful]:
         # Positive numbers now always mean "more harmful", as shares of the range.
         points = [sign * r["value"] / (high - low) for r in recent]
-        # Walk back from the newest reading until there is a real step back.
-        first = len(points) - 1
-        while first > 0 and points[first] - points[first - 1] >= -STEP_BACK_SHARE:
-            first -= 1
-        # The tiny allowance keeps exactly 0.15 from failing by decimal rounding.
-        while (len(points) - first >= 3
-               and points[-1] - points[first] < DRIFT_SHARE - 1e-9):
-            first += 1
-        if len(points) - first >= 3:
-            return recent[first:]
+        # The longest stretch that ends today counts.
+        for first in range(len(points) - 2):
+            if is_worsening(points[first:]):
+                return recent[first:]
     return []
+
+
+NO_CAUSE = {"none", "no", "nil", "na", "n/a", "unknown"}
+
+
+def contains(text, part):
+    """Short names such as "ACE" or "dye" must be a whole word, to avoid chance matches."""
+    if len(part) > 3:
+        return part in text
+    return bool(part) and re.search(rf"\b{re.escape(part)}\b", text) is not None
 
 
 def present_now(linked_to, exposures):
     """Which causes of the past event is the patient exposed to again today?"""
     links = [clean(link) for link in linked_to]
-    links = [link for link in links if len(link) > 3 and link != "none"]
+    links = [link for link in links if link and link not in NO_CAUSE]
     return [name for name in exposures
-            if any(link in clean(name) or clean(name) in link for link in links)]
+            if any(contains(clean(name), link) or contains(link, clean(name))
+                   for link in links)]
 
 
 def systems_of(event):
