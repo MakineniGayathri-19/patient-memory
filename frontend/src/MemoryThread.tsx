@@ -91,7 +91,7 @@ export default function MemoryThread({ events, alerts, reviewed, onWrong, onUndo
       {open && (
         <div className="thread-detail">
           <p>
-            <strong>{open.descriptions.map(capital).join(' / ')}, {showDate(open.date)}.</strong>{' '}
+            <strong>{capital(open.what_happened)}, {showDate(open.date)}.</strong>{' '}
             {open.correction
               ? `${open.correction.doctor} marked this as wrong: ${open.correction.note}`
               : /^none\.?$/i.test(open.effect) ? '' : `${capital(open.effect)}.`}

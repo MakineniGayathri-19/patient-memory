@@ -114,8 +114,10 @@ results are compared for free. The app stops after 60 questions ($3) in total. S
 | Current | 21/21 | Same 5 patients, 3 rounds each, plus learning from the doctor |
 
 These scores come from the first five patients, who shared one identical chart on
-purpose. The six patients in the app now are new. This is a small test on invented
-patients, and not proof of medical safety.
+purpose. Hindsight has also read the histories of the patients in the app now, once, on
+16 December 2026. Both of its answers were right for all five with a history, and they are
+kept as a free test. This is a small test on invented patients, and not proof of medical
+safety.
 
 ## Files
 

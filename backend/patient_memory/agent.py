@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 
 from . import VERSION, clinical
-from .grounding import ground, is_date, key_words
+from .grounding import ground, is_date, key_words, settle
 from .memory import PRICE_PER_QUESTION, MemoryUnavailable
 
 # Shown for the whole patient. Only "clear" means nothing was found.
@@ -201,10 +201,10 @@ class Agent:
                     "answers": [{"events": [], "memories": [], "error": ""}]}
         history = self.store.history(patient["id"])
         if history:
-            history["answers"] = [
+            history["answers"] = settle([
                 {**answer, "events": [ground(event, records)
                                       for event in answer["events"]]}
-                for answer in history["answers"]]
+                for answer in history["answers"]])
         return history
 
     def _judge(self, patient, results, history, records, decisions):
@@ -365,12 +365,7 @@ class Agent:
                 if not event["harmed"]:
                     continue
                 key = event_key(event)
-                found = events.setdefault(key, {
-                    **event, "body_system": key[0], "descriptions": [],
-                    "correction": corrections.get(key)})
-                known = [text.lower() for text in found["descriptions"]]
-                if event["what_happened"].lower() not in known:
-                    found["descriptions"].append(event["what_happened"])
+                events.setdefault(key, {**event, "correction": corrections.get(key)})
         return sorted(events.values(), key=lambda e: e["date"], reverse=True)
 
     def handover(self, patient_id):

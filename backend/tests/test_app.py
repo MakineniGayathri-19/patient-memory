@@ -95,6 +95,48 @@ def test_no_two_patients_have_the_same_chart():
             assert sum(a == b for a, b in zip(one, other, strict=True)) <= 1
 
 
+class RealAnswers(PracticeMemory):
+    """Replays what Hindsight said about the six patients on 16 December 2026."""
+
+    def __init__(self):
+        path = Path(__file__).with_name("real_answers_six.jsonl")
+        self.said = {line["patient"]: line["answers"] for line in
+                     map(json.loads, path.read_text("utf-8").splitlines())}
+
+    async def read_history(self, patient, records):
+        return [Answer(events=answer["events"],
+                       memories=[{"text": records[i]["text"], "record_id": records[i]["id"]}
+                                 for i in answer["records"]])
+                for answer in self.said[patient["id"]]]
+
+
+def test_real_hindsight_answers_are_right_for_the_six_patients(tmp_path):
+    app = make(tmp_path, RealAnswers())
+    names = {"venkat": "acute kidney injury", "suresh": "bleeding stomach ulcer",
+             "anitha": "heparin-induced thrombocytopenia", "imran": "severe hypoglycemia"}
+    for patient_id in EVERYONE:
+        view = check(app, patient_id)
+        found = [(a["system"], a["past_event"]["date"], a["past_event"]["what_happened"])
+                 for a in view["alerts"] if a["kind"] == "memory"]
+        assert found == ([(*EXPECTED[patient_id], names[patient_id])]
+                         if patient_id in EXPECTED else [])
+        events = [(e["date"], e["body_system"]) for e in view["past_events"]]
+        assert len(events) == len(set(events))
+    # Two entries about one illness become one, with the name of the illness.
+    past = {e["date"]: e["what_happened"] for e in check(app, "venkat")["past_events"]}
+    assert len(past) == 3 and past["2021-09-04"] == "dengue fever"
+
+
+def test_event_named_only_by_its_reading_is_still_matched(tmp_path):
+    memory = FakeLive()
+    memory.replies = lambda good: [Answer(events=[
+        event("other", "haemoglobin level 8.9 g/dL", "2025-08-18", "none", ["aspirin"]),
+        event("other", "bleeding stomach ulcer", "2025-08-18", "none", ["aspirin"])])] * 2
+    alert = check(make(tmp_path, memory), "suresh")["alerts"][0]
+    assert alert["system"] == "blood and bleeding"
+    assert alert["past_event"]["what_happened"] == "bleeding stomach ulcer"
+
+
 # The first five patients, on which Hindsight was tested. They shared one chart on
 # purpose, so that only memory could explain a different answer.
 FIRST_CHART = {
@@ -447,7 +489,7 @@ def test_only_real_problems_are_listed_and_only_once(tmp_path):
     memory.replies = lambda good: [Answer(events=[reading, first]), Answer(events=[
         reading, {**first, "what_happened": "Typhoid"}])]
     events = check(make(tmp_path, memory), "prakash")["past_events"]
-    assert [e["descriptions"] for e in events] == [["typhoid"]]
+    assert [e["what_happened"] for e in events] == ["typhoid"]
 
 
 # ------------------------------------------------------------- safe data entry
@@ -502,7 +544,7 @@ def test_other_websites_cannot_change_data_or_spend_credits(tmp_path):
 def test_browser_always_checks_for_a_new_version(app):
     assert app.get("/api/patients").headers["cache-control"] == "no-store"
     assert app.get("/").headers["cache-control"] == "no-cache"
-    assert app.get("/api/status").json()["version"] == 5
+    assert app.get("/api/status").json()["version"] == 6
 
 
 def test_backup_is_complete_and_old_ones_are_removed(tmp_path):

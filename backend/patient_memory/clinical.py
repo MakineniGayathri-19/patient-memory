@@ -121,7 +121,8 @@ def systems_of(event):
     Without this, a bleed filed under "other" would never be compared with a
     falling haemoglobin.
     """
-    text = f"{event['what_happened']} {event['effect']}".lower()
+    name = event.get("reported_as", event["what_happened"])
+    text = f"{name} {event['effect']}".lower()
     mentioned = {test.system for name, test in TESTS.items()
                  if re.search(rf"\b{re.escape(name.lower())}\b", text)}
     return {clean(event["body_system"])} | mentioned

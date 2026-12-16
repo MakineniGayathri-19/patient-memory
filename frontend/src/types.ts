@@ -13,7 +13,6 @@ export interface PastEvent {
 }
 
 export interface RememberedEvent extends PastEvent {
-  descriptions: string[]
   correction: Correction | null
 }
 

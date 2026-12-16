@@ -81,8 +81,8 @@ mistake the app exists to prevent.
 | A rule of ours removed | **21 of 21** |
 
 These scores come from our first five patients. They shared one identical chart on
-purpose, so that only memory could explain a different answer. The six patients in the
-app now are new.
+purpose, so that only memory could explain a different answer. Hindsight has also read
+the new patients once: both answers were right for all five who have a history.
 
 So the work is now split. Hindsight is never shown today's results, and it only reports
 the past. Code compares the two. The question is asked twice, because one answer can

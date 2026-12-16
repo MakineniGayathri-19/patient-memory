@@ -5,6 +5,7 @@ Every remembered event is traced to the record it came from. A wrong date is fix
 when the record is clear, and anything that cannot be traced is marked.
 """
 import re
+from collections import Counter
 from datetime import date, datetime
 
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|"
@@ -66,3 +67,44 @@ def ground(event, records):
         return {**event, "record_id": record["id"], "date": dates.pop(),
                 "date_confirmed": True}
     return {**event, "record_id": record["id"], "date_confirmed": False}
+
+
+# A name such as "haemoglobin level 8.9 g/dL" is a reading, not what went wrong.
+READING = re.compile(r"\b(?:haemoglobin|creatinine|urea|platelets?|white (?:blood )?cells?|"
+                     r"glucose|potassium|sodium|magnesium|albumin|temperature|level|count)\b"
+                     r"|\d\s*(?:mg|g|mmol|ml|×|x10|%)", re.I)
+
+
+def settle(answers):
+    """Make the answers agree on one body system and one name for each event.
+
+    Two answers, or two entries in one answer, often describe the same event: one as
+    "bleeding stomach ulcer" and one as "haemoglobin level 8.9 g/dL". No event is
+    dropped, and the original wording stays in "reported_as" for matching.
+    """
+    events = [event for answer in answers for event in answer["events"]]
+    systems = {}
+    for event in events:
+        if event["record_id"] and event["body_system"].strip().lower() != "other":
+            systems.setdefault((event["record_id"], event["date"]), event["body_system"])
+
+    def same_event(event):
+        system = event["body_system"].strip().lower()
+        if system == "other":
+            system = systems.get((event["record_id"], event["date"]), system)
+        return system.strip().lower(), event["date"], event["harmed"]
+
+    names = {}
+    for event in events:
+        names.setdefault(same_event(event), []).append(event["what_happened"])
+
+    def best(options):
+        count = Counter(name.lower() for name in options)
+        return min(options, key=lambda name: (bool(READING.search(name)),
+                                              -count[name.lower()]))
+
+    return [{**answer, "events": [
+        {**event, "body_system": same_event(event)[0],
+         "reported_as": event["what_happened"],
+         "what_happened": best(names[same_event(event)])} for event in answer["events"]]}
+        for answer in answers]
