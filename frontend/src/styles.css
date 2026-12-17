@@ -535,3 +535,17 @@ form .actions { position: sticky; bottom: -26px; z-index: 1; margin: 0 -26px -26
   *, dialog { transition: none !important; }
   .spin { animation-duration: 3s; }
 }
+
+/* ------------------------------------------------------------ opening */
+.intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; cursor: pointer; background: var(--ground); }
+.intro::before {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 50% 40% at 50% 46%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%);
+}
+.intro-inner { position: relative; display: grid; justify-items: center; gap: 4px; width: min(640px, 86vw); }
+.intro svg { width: 100%; height: auto; overflow: visible; }
+.intro path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.intro-now { stroke: var(--ink); stroke-width: 3; }
+.intro-past { stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 8px var(--glow)); }
+.intro h1 { margin-top: 18px; font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 620; letter-spacing: -0.03em; }
+.intro p { color: var(--soft); font-size: 1.1rem; text-align: center; }

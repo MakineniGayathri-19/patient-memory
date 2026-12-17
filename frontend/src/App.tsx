@@ -10,6 +10,7 @@ import {
   ClearDialog, HandoverDialog, NoteDialog, PatientDialog, ResultsDialog, TreatmentDialog, WrongDialog,
 } from './dialogs'
 import { dollars, inRange, list } from './format'
+import Intro, { shouldPlayIntro } from './Intro'
 import Patient, { type ReplayState } from './Patient'
 import type {
   Alert, Card, HandoverNote, PatientView, RememberedEvent, TestInfo, Trace, Usage,
@@ -69,6 +70,7 @@ function useTheme() {
 
 export default function App() {
   const [theme, switchTheme] = useTheme()
+  const [intro, setIntro] = useState(shouldPlayIntro)
   const [usage, setUsage] = useState<Usage | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const [tests, setTests] = useState<TestInfo[]>([])
@@ -207,6 +209,7 @@ export default function App() {
 
   return (
     <div className={`app ${memoryOn ? 'with-memory' : 'without-memory'}`}>
+      <AnimatePresence>{intro && <Intro onDone={() => setIntro(false)} />}</AnimatePresence>
       <aside className="ward">
         <h1 className="brand"><img src="/icon.svg" alt="" width={26} height={26} />{NAME}</h1>
         {cards.length > 0 && <WardSummary cards={cards} memoryOn={memoryOn} />}
