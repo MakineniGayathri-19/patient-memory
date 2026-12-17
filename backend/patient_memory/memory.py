@@ -198,7 +198,7 @@ class HindsightMemory:
 
 ASK_RULES = (
     "\n\nAnswer only from this patient's stored records, in two to four plain sentences "
-    "for a busy doctor. Give dates. If the records do not say, answer exactly: "
+    "for a busy doctor. Write dates like 14 March 2026, never 2026-03-14. If the records do not say, answer exactly: "
     "The records do not say."
 )
 

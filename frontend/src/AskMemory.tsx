@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { FileText, LoaderCircle, MessageCircleQuestion, TriangleAlert } from 'lucide-react'
 import { api } from './api'
-import { dollars, showDate } from './format'
+import { dollars, showDate, tieDates } from './format'
 import type { Asked } from './types'
 
 const IDEAS = [
@@ -12,7 +12,10 @@ const IDEAS = [
 ]
 
 // Hindsight writes the answer in markdown. A doctor only needs the words.
-const plain = (text: string) => text.replace(/[*_#`>]/g, '').replace(/\n{3,}/g, '\n\n').trim()
+// Dates come back as 2026-03-10. A doctor reads 10 March 2026, so the screen rewrites them.
+const plain = (text: string) => tieDates(
+  text.replace(/[*_#`>]/g, '').replace(/\n{3,}/g, '\n\n')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => showDate(iso)).trim())
 
 interface Props { id: string; name: string; cost: number; onAsked: () => void }
 
@@ -77,10 +80,6 @@ export default function AskMemory({ id, name, cost, onAsked }: Props) {
             ) : (
               <p className="caution"><TriangleAlert size={16} aria-hidden="true" />
                 No original record supports this answer. Please read the full file.</p>
-            )}
-            {answer.unsupported > 0 && answer.sources.length > 0 && (
-              <p className="caution"><TriangleAlert size={16} aria-hidden="true" />
-                {answer.unsupported} of the facts used could not be found in the records.</p>
             )}
           </motion.div>
         )}
