@@ -90,6 +90,40 @@ class Agent:
                     trace["seconds"] = round(time.monotonic() - trace["started"], 1)
         return self.view(patient_id)
 
+    async def ask(self, patient_id, question):
+        """Answer one free question from the patient's memory, with the records behind it."""
+        async with self._locks[patient_id]:
+            patient = self.store.patient(patient_id)
+            records = self.store.records(patient_id)
+            if not records:
+                return {"question": question, "answer": "This patient has no records yet.",
+                        "sources": [], "unsupported": 0}
+            if not self.store.reserve_questions(self.memory.questions_per_ask,
+                                                self.max_questions):
+                raise LimitReached
+            try:
+                new = [record for record in records if not record["synced"]]
+                await self.memory.sync(patient, new)
+                if self.memory.mode == "live":
+                    self.store.mark_synced(record["id"] for record in new)
+                reply = await self.memory.ask(patient, question, records)
+            except MemoryUnavailable as error:
+                self.store.log(patient_id, "App", f"A question could not be answered. {error}")
+                raise
+            by_id = {record["id"]: record for record in records}
+            seen, sources = set(), []
+            for memory in reply.memories:
+                record = by_id.get(memory["record_id"])
+                if record and record["id"] not in seen:
+                    seen.add(record["id"])
+                    sources.append({"date": record["date"], "kind": record["kind"],
+                                    "text": record["text"]})
+            sources.sort(key=lambda s: s["date"], reverse=True)
+            self.store.log(patient_id, "Staff", f"Asked memory: {question}")
+            untraced = sum(1 for m in reply.memories if m["record_id"] not in by_id)
+            return {"question": question, "answer": reply.text, "sources": sources,
+                    "unsupported": untraced}
+
     def trace(self, patient_id):
         """The steps of the latest read, so the screen can show them as they happen."""
         trace = self._traces.get(patient_id)
@@ -481,4 +515,6 @@ class Agent:
                 "questions_allowed": self.max_questions,
                 "estimated_cost_usd": round(used * PRICE_PER_QUESTION, 2),
                 "cost_per_history_check_usd": round(
-                    self.memory.questions_per_read * PRICE_PER_QUESTION, 2)}
+                    self.memory.questions_per_read * PRICE_PER_QUESTION, 2),
+                "cost_per_question_usd": round(
+                    self.memory.questions_per_ask * PRICE_PER_QUESTION, 2)}

@@ -65,6 +65,7 @@ class Answer:
     events: list = field(default_factory=list)
     memories: list = field(default_factory=list)  # {"text", "record_id"}
     error: str = ""
+    text: str = ""  # a written answer, for free questions
 
 
 def build_question(patient):
@@ -133,6 +134,7 @@ class HindsightMemory:
     mode = "live"
     # Asked twice, because one answer can miss something. Either can raise an alert.
     questions_per_read = 2
+    questions_per_ask = 1
 
     def __init__(self, base_url, api_key):
         from hindsight_client import Hindsight
@@ -165,6 +167,18 @@ class HindsightMemory:
         return await asyncio.gather(*(self._ask(patient["bank_id"], question)
                                       for _ in range(self.questions_per_read)))
 
+    async def ask(self, patient, question, records):
+        """Answer one free question from this patient's records. Costs one question."""
+        try:
+            reply = await try_twice(lambda: self.client.areflect(
+                bank_id=patient["bank_id"], query=question + ASK_RULES, budget="mid",
+                include_facts=True))
+        except Exception as error:
+            raise MemoryUnavailable(explain(error)) from error
+        facts = (reply.based_on.memories or []) if reply.based_on else []
+        return Answer(text=reply.text.strip(), memories=[
+            {"text": fact.text, "record_id": fact.document_id} for fact in facts])
+
     async def _ask(self, bank, question):
         try:
             reply = await try_twice(lambda: self.client.areflect(
@@ -182,6 +196,13 @@ class HindsightMemory:
                       for fact in facts])
 
 
+ASK_RULES = (
+    "\n\nAnswer only from this patient's stored records, in two to four plain sentences "
+    "for a busy doctor. Give dates. If the records do not say, answer exactly: "
+    "The records do not say."
+)
+
+
 def explain(error):
     return {
         401: "Hindsight did not accept the API key.",
@@ -195,12 +216,25 @@ def explain(error):
 class PracticeMemory:
     mode = "practice"
     questions_per_read = 0
+    questions_per_ask = 0
 
     async def close(self):
         pass
 
     async def sync(self, patient, records):
         pass
+
+    async def ask(self, patient, question, records):
+        """No model here: list the records that share words with the question."""
+        from .grounding import key_words
+        wanted = key_words([question])
+        ranked = sorted(((len(wanted & key_words([r["text"]])), r) for r in records),
+                        key=lambda pair: -pair[0])
+        found = [r for score, r in ranked if score][:3]
+        text = ("Practice mode has no model. These records share words with the question."
+                if found else "The records do not say.")
+        return Answer(text=text, memories=[{"text": r["text"], "record_id": r["id"]}
+                                           for r in found])
 
     async def read_history(self, patient, records):
         """Use the events written by hand beside each sample record."""

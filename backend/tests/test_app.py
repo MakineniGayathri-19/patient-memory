@@ -554,7 +554,7 @@ def test_other_websites_cannot_change_data_or_spend_credits(tmp_path):
 def test_browser_always_checks_for_a_new_version(app):
     assert app.get("/api/patients").headers["cache-control"] == "no-store"
     assert app.get("/").headers["cache-control"] == "no-cache"
-    assert app.get("/api/status").json()["version"] == 8
+    assert app.get("/api/status").json()["version"] == 9
 
 
 def test_backup_is_complete_and_old_ones_are_removed(tmp_path):
@@ -721,3 +721,62 @@ def test_a_failed_read_shows_which_step_failed(tmp_path):
     assert steps["save"]["state"] == "failed"
     assert "could not be reached" in steps["save"]["detail"]
     assert set(steps) == {"save"}  # nothing after the failure pretends to have run
+
+
+# ------------------------------------------------------------ ask the memory
+def test_a_question_is_answered_with_the_records_behind_it(app):
+    reply = app.post("/api/patients/venkat/ask", json={"question": "Any kidney injury after contrast dye?"})
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert body["sources"] and any("contrast" in s["text"] for s in body["sources"])
+    assert [s["date"] for s in body["sources"]] == sorted(
+        (s["date"] for s in body["sources"]), reverse=True)
+    assert app.get("/api/status").json()["questions_used"] == 0  # practice mode is free
+
+
+def test_a_question_nobody_can_answer_says_so(app):
+    body = app.post("/api/patients/venkat/ask", json={"question": "Zzzxqw plugh?"}).json()
+    assert body["answer"] == "The records do not say." and body["sources"] == []
+
+
+def test_a_bad_question_is_refused(app):
+    assert app.post("/api/patients/venkat/ask", json={"question": "?"}).status_code == 422
+    assert app.post("/api/patients/nobody/ask", json={"question": "Anything?"}).status_code == 404
+
+
+def test_live_question_costs_one_and_only_real_records_are_shown(tmp_path, monkeypatch):
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def __getattr__(self, name):
+            async def call(**values):
+                if name == "areflect":
+                    assert "do not say" in values["query"] and values["include_facts"]
+                    return SimpleNamespace(text=" Acute kidney injury on 14 March 2026. ",
+                                           based_on=SimpleNamespace(memories=[
+                                               SimpleNamespace(text="x", document_id="made-up")]))
+            return call
+
+    monkeypatch.setattr("hindsight_client.Hindsight", Client)
+    app = make(tmp_path, HindsightMemory("http://test", "key"))
+    body = app.post("/api/patients/venkat/ask", json={"question": "Kidney problems?"}).json()
+    assert body["answer"] == "Acute kidney injury on 14 March 2026."
+    assert body["sources"] == [] and body["unsupported"] == 1  # nothing invented is shown as a record
+    assert app.get("/api/status").json()["questions_used"] == 1
+
+
+def test_a_question_stops_at_the_credit_limit(tmp_path, monkeypatch):
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def __getattr__(self, name):
+            async def call(**values):
+                return SimpleNamespace(text="x", based_on=None)
+            return call
+
+    monkeypatch.setattr("hindsight_client.Hindsight", Client)
+    app = make(tmp_path, HindsightMemory("http://test", "key"), limit=1)
+    assert app.post("/api/patients/venkat/ask", json={"question": "First?"}).status_code == 200
+    assert app.post("/api/patients/venkat/ask", json={"question": "Second?"}).status_code == 429

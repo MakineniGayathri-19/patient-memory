@@ -310,6 +310,7 @@ export default function App() {
                 animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
                 <Patient view={view} memoryOn={memoryOn} cost={cost} busy={reading === view.patient.id}
                   trace={traces[view.patient.id] ?? null}
+                  askCost={usage?.cost_per_question_usd ?? 0} onAsked={() => { refresh() }}
                   onRead={() => readMemory([view.patient.id])}
                   onUndo={(correction) => attempt(() => save(api.undoCorrection)(correction.id))}
                   onDialog={setDialog} replay={replay} onStep={step} onCloseReplay={() => setReplay(null)} />

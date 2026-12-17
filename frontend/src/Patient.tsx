@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { BrainCircuit, ChevronRight, LoaderCircle, Pencil, ShieldCheck } from 'lucide-react'
 import type { DialogState } from './App'
 import AlertPanel, { headline } from './AlertPanel'
+import AskMemory from './AskMemory'
 import MemoryThread from './MemoryThread'
 import ReadTrace from './ReadTrace'
 import Replay from './Replay'
@@ -18,6 +19,8 @@ interface Props {
   cost: number
   busy: boolean
   trace: { data: Trace; fresh: boolean } | null
+  askCost: number
+  onAsked: () => void
   onRead: () => void
   onUndo: (correction: Correction) => void
   onDialog: (dialog: DialogState) => void
@@ -69,7 +72,7 @@ function Unfold({ children }: { children: ReactNode }) {
 }
 
 export default function Patient({
-  view: full, memoryOn, cost, busy, trace, onRead, onUndo, onDialog, replay, onStep, onCloseReplay,
+  view: full, memoryOn, cost, busy, trace, askCost, onAsked, onRead, onUndo, onDialog, replay, onStep, onCloseReplay,
 }: Props) {
   // A replay swaps in what was known at one step. Everything else on the page stays.
   const view = replay ? { ...full, ...replay.steps[replay.at] } : full
@@ -184,6 +187,10 @@ export default function Patient({
           </p>
         )
       })}
+
+      {memoryOn && !replay && view.records.length > 0 && (
+        <AskMemory id={patient.id} name={patient.name} cost={askCost} onAsked={onAsked} />
+      )}
 
       <Results signals={signals} only={only} />
 

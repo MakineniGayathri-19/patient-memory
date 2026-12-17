@@ -19,7 +19,7 @@ from pydantic import AfterValidator, BaseModel, Field, FiniteFloat, StringConstr
 from . import NAME
 from .agent import Agent, LimitReached, NotReadYet, decision_text, say_date, signature
 from .clinical import SYSTEMS, TESTS
-from .memory import HindsightMemory, PracticeMemory
+from .memory import HindsightMemory, MemoryUnavailable, PracticeMemory
 from .report import MAX_BYTES, UnreadableReport, pdf_text, read_report
 from .seed import load_sample_patients
 from .store import Store
@@ -57,6 +57,11 @@ class NewPatient(Entry):
     summary: Text
     exposures: Exposures = Field(
         description="Current medicines and recent procedures, such as 'contrast dye'.")
+
+
+class Question(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3,
+                                               max_length=300)]
 
 
 class NewExposures(Entry):
@@ -186,6 +191,10 @@ def create_app(store=None, memory=None, max_questions=None):
             "detail": f"The limit of {max_questions} Hindsight questions is used up. "
                       "Raise MAX_QUESTIONS to allow more."})
 
+    @app.exception_handler(MemoryUnavailable)
+    async def memory_unavailable(request: Request, error: MemoryUnavailable):
+        return JSONResponse(status_code=502, content={"detail": str(error)})
+
     @app.exception_handler(NotReadYet)
     async def not_read_yet(request: Request, error: NotReadYet):
         return JSONResponse(status_code=409, content={
@@ -235,6 +244,11 @@ def create_app(store=None, memory=None, max_questions=None):
     async def check(patient_id: Known):
         """Read the patient's memory. Asks Hindsight only if something has changed."""
         return await agent.check(patient_id)
+
+    @app.post("/api/patients/{patient_id}/ask")
+    async def ask(patient_id: Known, body: Question):
+        """Ask one free question of this patient's memory. Costs one question."""
+        return await agent.ask(patient_id, body.question)
 
     @app.get("/api/patients/{patient_id}/trace")
     def trace(patient_id: Known):

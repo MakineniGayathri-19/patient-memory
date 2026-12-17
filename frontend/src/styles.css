@@ -549,3 +549,23 @@ form .actions { position: sticky; bottom: -26px; z-index: 1; margin: 0 -26px -26
 .intro-past { stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 8px var(--glow)); }
 .intro h1 { margin-top: 18px; font-size: clamp(2.4rem, 6vw, 3.6rem); font-weight: 620; letter-spacing: -0.03em; }
 .intro p { color: var(--soft); font-size: 1.1rem; text-align: center; }
+
+/* ------------------------------------------------------------ ask memory */
+.ask { margin-bottom: 26px; padding: 18px 20px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; }
+.ask > h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 1.02rem; }
+.ask > h3 svg { color: var(--accent-ink); }
+.ask form { display: flex; gap: 10px; }
+.ask input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; background: var(--ground);
+  border: 1px solid var(--rule); border-radius: 9px; outline: none; color: var(--ink);
+}
+.ask input:focus { border-color: var(--accent); }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ideas button { min-height: 36px; font-size: 0.9rem; border-color: var(--rule); }
+.answer { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.answer .asked { color: var(--soft); font-size: 0.95rem; }
+.answer .said { margin-top: 6px; font-size: 1.12rem; line-height: 1.55; white-space: pre-line; }
+.answer h4 { display: flex; align-items: center; gap: 7px; margin-top: 16px; color: var(--soft); font-size: 0.92rem; font-weight: 560; }
+.answer blockquote { margin-top: 8px; padding: 8px 14px; border-left: 3px solid var(--accent); background: var(--accent-wash); border-radius: 0 8px 8px 0; }
+.answer blockquote footer { margin-top: 4px; font-size: 0.85rem; color: var(--accent-ink); }
+@media (max-width: 700px) { .ask form { flex-wrap: wrap; } .ask form .primary { width: 100%; } }

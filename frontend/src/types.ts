@@ -110,6 +110,7 @@ export interface Usage {
   questions_allowed: number
   estimated_cost_usd: number
   cost_per_history_check_usd: number
+  cost_per_question_usd?: number
 }
 
 export interface TestInfo { name: string; system: string; unit: string }
@@ -127,3 +128,11 @@ export interface TraceStep {
 }
 
 export interface Trace { running: boolean; seconds: number; steps: TraceStep[] }
+
+// A free question put to one patient's memory, with the original records behind the answer.
+export interface Asked {
+  question: string
+  answer: string
+  sources: { date: string; kind: string; text: string }[]
+  unsupported: number // facts Hindsight named that could not be traced to a record
+}
