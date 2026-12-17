@@ -12,7 +12,7 @@ import {
 import { dollars, inRange, list } from './format'
 import Patient, { type ReplayState } from './Patient'
 import type {
-  Alert, Card, HandoverNote, PatientView, RememberedEvent, TestInfo, Usage,
+  Alert, Card, HandoverNote, PatientView, RememberedEvent, TestInfo, Trace, Usage,
 } from './types'
 
 export type DialogState =
@@ -33,6 +33,27 @@ function wardStatus(card: Card, memoryOn: boolean) {
     not_checked: { tone: 'plain', Icon: CircleDashed, text: 'Memory not read' },
     memory_unavailable: { tone: 'danger', Icon: Unplug, text: 'Memory unavailable' },
   }[card.status]
+}
+
+// The whole ward in one line: one segment for each patient, then the counts in words.
+function WardSummary({ cards, memoryOn }: { cards: Card[]; memoryOn: boolean }) {
+  const count = (test: (card: Card) => boolean) => cards.filter(test).length
+  const parts = memoryOn
+    ? [
+        [count((c) => c.status === 'review'), 'to review'],
+        [count((c) => c.status === 'clear'), 'clear'],
+        [count((c) => c.status === 'not_checked'), 'not read'],
+        [count((c) => c.status === 'memory_unavailable'), 'unavailable'],
+      ]
+    : [[count((c) => !inRange(c)), 'out of range'], [count(inRange), 'in range']]
+  return (
+    <div className="ward-sum">
+      <div className="ward-bar" aria-hidden="true">
+        {cards.map((card) => <i key={card.id} className={wardStatus(card, memoryOn).tone} />)}
+      </div>
+      <p>{parts.filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(', ')}</p>
+    </div>
+  )
 }
 
 function useTheme() {
@@ -60,6 +81,8 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [search, setSearch] = useState('')
   const [replay, setReplay] = useState<ReplayState | null>(null)
+  // What each patient's latest memory read did. Fresh means it happened in this window.
+  const [traces, setTraces] = useState<Record<string, { data: Trace; fresh: boolean }>>({})
   const current = useRef(selected)
 
   // A slow reply must not replace the patient the doctor has opened since.
@@ -80,6 +103,10 @@ export default function App() {
     setSelected(id)
     history.replaceState(null, '', `#${encodeURIComponent(id)}`)
     show(id, await api.patient(id))
+    // What the last read did is free to show, and only exists if one happened.
+    api.trace(id).then((data) => {
+      if (data.steps.length) setTraces((now) => (now[id]?.fresh ? now : { ...now, [id]: { data, fresh: false } }))
+    }).catch(() => { /* the trace is only a bonus */ })
   }, [show])
 
   const attempt = useCallback(async (work: () => Promise<unknown>) => {
@@ -121,11 +148,25 @@ export default function App() {
     }
   }, [start])
 
+  // While memory is read, ask what the backend is doing so the steps appear as they happen.
+  useEffect(() => {
+    if (!reading) return
+    let live = true
+    const look = () => api.trace(reading).then((data) => {
+      if (live) setTraces((now) => ({ ...now, [reading]: { data, fresh: true } }))
+    }).catch(() => { /* the read itself reports problems */ })
+    look()
+    const timer = setInterval(look, 450)
+    return () => { live = false; clearInterval(timer) }
+  }, [reading])
+
   const readMemory = (ids: string[]) => attempt(async () => {
     try {
       for (const id of ids) {
         setReading(id)
         show(id, await api.check(id))
+        const data = await api.trace(id).catch(() => null)
+        if (data?.steps.length) setTraces((now) => ({ ...now, [id]: { data, fresh: true } }))
         await refresh()
       }
     } finally {
@@ -168,6 +209,7 @@ export default function App() {
     <div className={`app ${memoryOn ? 'with-memory' : 'without-memory'}`}>
       <aside className="ward">
         <h1 className="brand"><img src="/icon.svg" alt="" width={26} height={26} />{NAME}</h1>
+        {cards.length > 0 && <WardSummary cards={cards} memoryOn={memoryOn} />}
         {cards.length > 7 && (
           <label className="search">
             <Search size={17} aria-hidden="true" />
@@ -264,6 +306,7 @@ export default function App() {
               <motion.div key={view.patient.id} initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
                 <Patient view={view} memoryOn={memoryOn} cost={cost} busy={reading === view.patient.id}
+                  trace={traces[view.patient.id] ?? null}
                   onRead={() => readMemory([view.patient.id])}
                   onUndo={(correction) => attempt(() => save(api.undoCorrection)(correction.id))}
                   onDialog={setDialog} replay={replay} onStep={step} onCloseReplay={() => setReplay(null)} />

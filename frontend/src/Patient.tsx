@@ -4,10 +4,11 @@ import { BrainCircuit, ChevronRight, LoaderCircle, Pencil, ShieldCheck } from 'l
 import type { DialogState } from './App'
 import AlertPanel, { headline } from './AlertPanel'
 import MemoryThread from './MemoryThread'
+import ReadTrace from './ReadTrace'
 import Replay from './Replay'
 import Results, { type Level, Lights, readSignals, Strip } from './Results'
-import { dollars, eventKey, list, showDate, showTime } from './format'
-import type { Correction, Lesson, PatientView } from './types'
+import { dollars, eventKey, list, showDate, showTime, tieDates } from './format'
+import type { Correction, Lesson, PatientView, Trace } from './types'
 
 export interface ReplayState { steps: Lesson[]; at: number }
 
@@ -16,6 +17,7 @@ interface Props {
   memoryOn: boolean
   cost: number
   busy: boolean
+  trace: { data: Trace; fresh: boolean } | null
   onRead: () => void
   onUndo: (correction: Correction) => void
   onDialog: (dialog: DialogState) => void
@@ -27,6 +29,14 @@ interface Props {
 function noticeText(view: PatientView): string {
   if (view.memory_error) return `Memory could not be read. ${view.memory_error} Please read the full file.`
   if (view.past_events.length === 0) return 'This patient’s history has not been read yet.'
+  // A doctor's decision or correction is a new record. It reaches Hindsight on the next read.
+  const latest = view.activity[0]
+  if (latest && /^Cleared the /.test(latest.what)) {
+    return `${latest.who}’s decision is saved as a new record. Read memory so Hindsight learns from it.`
+  }
+  if (latest && /^Marked /.test(latest.what)) {
+    return `${latest.who}’s correction is saved as a new record. Read memory so Hindsight learns from it.`
+  }
   return 'Something new was added since the history was last read.'
 }
 
@@ -59,7 +69,7 @@ function Unfold({ children }: { children: ReactNode }) {
 }
 
 export default function Patient({
-  view: full, memoryOn, cost, busy, onRead, onUndo, onDialog, replay, onStep, onCloseReplay,
+  view: full, memoryOn, cost, busy, trace, onRead, onUndo, onDialog, replay, onStep, onCloseReplay,
 }: Props) {
   // A replay swaps in what was known at one step. Everything else on the page stays.
   const view = replay ? { ...full, ...replay.steps[replay.at] } : full
@@ -73,13 +83,14 @@ export default function Patient({
     ...fromMemory,
   ]
   const headlineKey = [memoryOn, status, ...alerts.map((a) => a.kind + a.system)].join()
+  const latest = view.results.flatMap((r) => r.readings.map((x) => x.date)).sort().at(-1)
   const signals = readSignals(view.results, memoryOn ? view.alerts : [])
   const [chosen, setOnly] = useState<Level | null>(null)
   const only = signals.some((r) => r.level === chosen) ? chosen : null // that light may have gone out
   return (
     <>
       <header className="person">
-        <p><strong>{patient.name}</strong>, {patient.age}, {patient.sex}. {patient.summary}</p>
+        <p><strong>{patient.name}</strong>, {patient.age}, {patient.sex}. {tieDates(patient.summary)}</p>
         <p className="taking">
           Now: {list(patient.exposures)}
           {!replay && (
@@ -140,9 +151,14 @@ export default function Patient({
       )}
 
       <AnimatePresence initial={false}>
+        {memoryOn && !replay && trace && (
+          <Unfold key="trace">
+            <ReadTrace trace={trace.data} name={patient.name} fresh={trace.fresh} />
+          </Unfold>
+        )}
         {memoryOn && full.past_events.length > 0 && (
           <Unfold key="thread">
-            <MemoryThread events={full.past_events} alerts={view.alerts} reviewed={view.cleared.length > 0} onUndo={onUndo}
+            <MemoryThread events={full.past_events} latest={latest} alerts={view.alerts} reviewed={view.cleared.length > 0} onUndo={onUndo}
               known={replay ? new Set(view.past_events.map(eventKey)) : undefined}
               onWrong={(event) => onDialog({ type: 'wrong', event })} />
           </Unfold>

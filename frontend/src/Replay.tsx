@@ -53,7 +53,7 @@ export default function Replay({ steps, at, onStep, onClose }: Props) {
   return (
     <section className="replay" aria-label="Replay of how the memory grew">
       <header>
-        <p><strong>How the memory of this patient grew</strong><br />Today’s results never change. Only what the agent remembers does.</p>
+        <p><strong>How the memory of this patient grew</strong><br />These results never change. Only what the agent remembers does.</p>
         <div className="controls">
           <button className="icon" aria-label="Previous record" disabled={at === 0} onClick={() => jump(at - 1)}><ChevronLeft size={19} /></button>
           <button className="primary" onClick={toggle}>

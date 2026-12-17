@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useState } from 'react'
 import { motion } from 'motion/react'
 import { curve, line } from './curve'
-import { capital, daysBetween, isRising, number, showDate, useWidth } from './format'
+import { capital, dayLabel, daysBetween, isRising, number, showDate, useWidth } from './format'
 import type { PastEvent, Reading, Trend } from './types'
 
 const HEIGHT = 350
@@ -109,7 +109,7 @@ export default function CompareChart({ trend, event }: { trend: Trend; event: Pa
           </text>
           {Array.from({ length: lastDay + 1 }, (_, d) => (
             <text key={d} className={`tick ${d === today.day ? 'strong' : ''}`} x={x(d)} y={HEIGHT - 10} textAnchor="middle">
-              {d === today.day ? 'Today' : `Day ${d}`}
+              {d === today.day ? dayLabel(today.date) : `Day ${d}`}
             </text>
           ))}
           <line className="today" x1={x(today.day)} x2={x(today.day)} y1={PAD.top} y2={floor} />

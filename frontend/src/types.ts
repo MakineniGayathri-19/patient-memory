@@ -115,3 +115,15 @@ export interface Usage {
 export interface TestInfo { name: string; system: string; unit: string }
 
 export interface HandoverNote { title: string; summary: string; points: string[] }
+
+// What the latest memory read did, step by step. Read from the backend while it runs.
+export interface TraceStep {
+  key: string
+  label: string
+  state: 'doing' | 'done' | 'failed'
+  detail: string
+  source: 'retain' | 'reflect' | 'code' | 'sample' | '' // who did this step
+  at: number // seconds after the read started
+}
+
+export interface Trace { running: boolean; seconds: number; steps: TraceStep[] }

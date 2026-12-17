@@ -25,6 +25,16 @@ export function today(): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
+// Keeps a date such as "13 December 2026" on one line.
+export const tieDates = (text: string) =>
+  text.replace(/\b(\d{1,2}) ([A-Z][a-z]{2,8}) (\d{4})\b/g, '$1\u00a0$2\u00a0$3')
+
+// "Today" only when it is today. A demo run a few days later must not claim it.
+export function dayLabel(date: string): string {
+  const gap = daysBetween(date, today())
+  return gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : showDate(date, 'short')
+}
+
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 export const number = (value: number) => String(Number(value.toFixed(2)))

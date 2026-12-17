@@ -236,6 +236,11 @@ def create_app(store=None, memory=None, max_questions=None):
         """Read the patient's memory. Asks Hindsight only if something has changed."""
         return await agent.check(patient_id)
 
+    @app.get("/api/patients/{patient_id}/trace")
+    def trace(patient_id: Known):
+        """The steps of the latest memory read. Free."""
+        return agent.trace(patient_id)
+
     @app.post("/api/patients/{patient_id}/results", status_code=201)
     def add_results(patient_id: Known, body: NewResults):
         """Add lab results for one day. They are compared with memory for free."""

@@ -1,4 +1,4 @@
-import type { Card, HandoverNote, Lesson, PatientView, Report, TestInfo, Usage } from './types'
+import type { Card, HandoverNote, Lesson, PatientView, Report, TestInfo, Trace, Usage } from './types'
 
 export class ApiError extends Error {
   status: number // 0 when the backend could not be reached
@@ -45,6 +45,7 @@ export const api = {
   tests: () => call<TestInfo[]>('/tests'),
   patient: (id: string) => call<PatientView>(patient(id)),
   check: (id: string) => call<PatientView>(`${patient(id)}/check`, 'POST'),
+  trace: (id: string) => call<Trace>(`${patient(id)}/trace`),
   learning: (id: string) => call<Lesson[]>(`${patient(id)}/learning`),
   handover: (id: string) => call<HandoverNote>(`${patient(id)}/handover`),
   readReport: (id: string, file: File) => call<Report>(`${patient(id)}/report`, 'POST', file),

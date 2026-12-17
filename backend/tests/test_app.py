@@ -1,6 +1,7 @@
 """Free tests. None of these contacts Hindsight."""
 import asyncio
 import json
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -427,6 +428,12 @@ def test_live_memory_uses_hindsight_correctly(tmp_path, monkeypatch):
     assert calls[1][1]["default_timezone"] == "Asia/Kolkata"
     evidence = view["alerts"][0]["evidence"]
     assert len(evidence) == 1 and "2.3 mg/dL" in evidence[0]["record"]["text"]
+    # The screen can say which step was Hindsight and which was our own code.
+    steps = app.get("/api/patients/venkat/trace").json()["steps"]
+    assert [(s["key"], s["source"]) for s in steps] == [
+        ("save", "retain"), ("ask", "reflect"), ("check", "code")]
+    assert steps[1]["detail"] == "Answer 1 found 1 past event. Answer 2 found 1 past event."
+    assert steps[0]["detail"].startswith("6 new of 6 records")
 
 
 @pytest.mark.parametrize("output", [
@@ -547,7 +554,7 @@ def test_other_websites_cannot_change_data_or_spend_credits(tmp_path):
 def test_browser_always_checks_for_a_new_version(app):
     assert app.get("/api/patients").headers["cache-control"] == "no-store"
     assert app.get("/").headers["cache-control"] == "no-cache"
-    assert app.get("/api/status").json()["version"] == 7
+    assert app.get("/api/status").json()["version"] == 8
 
 
 def test_backup_is_complete_and_old_ones_are_removed(tmp_path):
@@ -557,7 +564,9 @@ def test_backup_is_complete_and_old_ones_are_removed(tmp_path):
     for day in range(10, 20):
         (folder / f"test-2026-01-{day}.db").touch()
     Store(tmp_path / "test.db").backup()
-    assert len(list(folder.glob("test-*.db"))) == 7
+    kept = sorted(folder.glob("test-*.db"))
+    assert len(kept) == 7  # the last seven, whatever today's date is
+    assert any(path.name == f"test-{date.today().isoformat()}.db" for path in kept)
     assert app.get("/api/patients").status_code == 200
 
 
@@ -678,3 +687,37 @@ def test_two_problems_on_one_day_keep_their_own_names():
     assert [(e["body_system"], e["what_happened"]) for e in events] == [
         ("kidneys and salts", "creatinine 2.3 mg/dL"),
         ("blood and bleeding", "bleeding ulcer"), ("other", "black stools")]
+
+
+def test_the_latest_read_is_shown_step_by_step(app):
+    empty = app.get("/api/patients/venkat/trace").json()
+    assert empty == {"running": False, "seconds": 0, "steps": []}
+    check(app, "venkat")
+    trace = app.get("/api/patients/venkat/trace").json()
+    assert [step["key"] for step in trace["steps"]] == ["save", "ask", "check"]
+    assert {step["state"] for step in trace["steps"]} == {"done"}
+    # Practice mode says so. Live mode names the Hindsight calls (see test_live_read below).
+    assert [step["source"] for step in trace["steps"]] == ["sample", "sample", "code"]
+    assert trace["running"] is False
+    assert "traced to a record" in trace["steps"][-1]["detail"]
+    # Opening a patient again must not start a new read.
+    check(app, "venkat")
+    assert app.get("/api/patients/venkat/trace").json()["steps"] == trace["steps"]
+
+
+def test_a_first_visit_says_there_is_nothing_to_read(app):
+    check(app, "lakshmi")
+    steps = app.get("/api/patients/lakshmi/trace").json()["steps"]
+    assert [step["key"] for step in steps] == ["none"]
+
+
+def test_a_failed_read_shows_which_step_failed(tmp_path):
+    class Down(PracticeMemory):
+        async def sync(self, patient, records):
+            raise MemoryUnavailable("Hindsight could not be reached.")
+    app = make(tmp_path, memory=Down())
+    check(app, "venkat")
+    steps = {s["key"]: s for s in app.get("/api/patients/venkat/trace").json()["steps"]}
+    assert steps["save"]["state"] == "failed"
+    assert "could not be reached" in steps["save"]["detail"]
+    assert set(steps) == {"save"}  # nothing after the failure pretends to have run

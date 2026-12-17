@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { Activity, Ban, TriangleAlert, Undo2 } from 'lucide-react'
 import SystemIcon from './SystemIcon'
-import { capital, eventKey, list, showDate, useWidth } from './format'
+import { capital, dayLabel, eventKey, list, showDate, useWidth } from './format'
 import type { Alert, Correction, RememberedEvent } from './types'
 
 const STEP = 132 // smallest space for one event
@@ -15,10 +15,11 @@ interface Props {
   onWrong: (event: RememberedEvent) => void
   onUndo: (correction: Correction) => void
   known?: Set<string> // during a replay: the events learned so far
+  latest?: string // the date of the newest results
 }
 
 // The patient's past in order, with a thread from each event that matters today.
-export default function MemoryThread({ events, alerts, reviewed, onWrong, onUndo, known }: Props) {
+export default function MemoryThread({ events, alerts, reviewed, onWrong, onUndo, known, latest }: Props) {
   const [ref, width] = useWidth(900)
   const ordered = [...events].reverse() // the backend sends the newest first
   const threads = alerts.filter((alert) => alert.past_event)
@@ -81,7 +82,7 @@ export default function MemoryThread({ events, alerts, reviewed, onWrong, onUndo
           })}
           <div className={`node now ${threads.length ? 'matched' : ''}`} style={{ left: end, top: line - NODE, width: step - 10 }}>
             <span className="dot"><Activity size={20} strokeWidth={2.1} aria-hidden="true" /></span>
-            <time>Today</time>
+            <time>{latest ? dayLabel(latest) : 'Today'}</time>
             <strong>{threads.length
               ? `${capital(list([...new Set(threads.flatMap((a) => a.past_event!.present_again))]))} again`
               : reviewed ? 'Reviewed by a doctor' : 'No match with the past'}</strong>

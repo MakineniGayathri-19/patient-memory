@@ -4,6 +4,7 @@ Opening a patient or adding results is free. Only check() asks Hindsight, and on
 when the patient's history has changed since it was last read.
 """
 import asyncio
+import time
 from collections import defaultdict
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -72,44 +73,117 @@ class Agent:
         self.memory = memory
         self.max_questions = max_questions
         self._locks = defaultdict(asyncio.Lock)
+        self._traces = {}  # patient id -> what the last read did, step by step
 
     async def check(self, patient_id):
         """Bring the patient's history up to date, then return the full view."""
         async with self._locks[patient_id]:  # two clicks must not pay twice
             patient = self.store.patient(patient_id)
             if not self._is_current(patient, self.store.history(patient_id)):
-                await self._read_history(patient)
+                self._traces[patient_id] = {"running": True, "started": time.monotonic(),
+                                            "seconds": 0, "steps": []}
+                try:
+                    await self._read_history(patient)
+                finally:
+                    trace = self._traces[patient_id]
+                    trace["running"] = False
+                    trace["seconds"] = round(time.monotonic() - trace["started"], 1)
         return self.view(patient_id)
 
+    def trace(self, patient_id):
+        """The steps of the latest read, so the screen can show them as they happen."""
+        trace = self._traces.get(patient_id)
+        if not trace:
+            return {"running": False, "seconds": 0, "steps": []}
+        seconds = (round(time.monotonic() - trace["started"], 1) if trace["running"]
+                   else trace["seconds"])
+        return {"running": trace["running"], "seconds": seconds,
+                "steps": [dict(step) for step in trace["steps"]]}
+
+    def _step(self, patient_id, key, label, state="doing", detail="", source=""):
+        """Record one step of the read that is running. A step is shown once."""
+        trace = self._traces[patient_id]
+        step = next((s for s in trace["steps"] if s["key"] == key), None)
+        if step is None:
+            step = {"key": key, "label": label}
+            trace["steps"].append(step)
+        step.update(label=label, state=state, detail=detail,
+                    source=source or step.get("source", ""),
+                    at=round(time.monotonic() - trace["started"], 1))
+
     async def _read_history(self, patient):
-        records = self.store.records(patient["id"])
+        pid = patient["id"]
+        records = self.store.records(pid)
         if not records:  # a new patient: there is nothing to ask about
-            self.store.save_history(patient["id"], patient["version"],
+            self._step(pid, "none", "Nothing to read yet", "done",
+                       "A first visit has no earlier records, so there is nothing to ask about.")
+            self.store.save_history(pid, patient["version"],
                                     [{"events": [], "memories": [], "error": ""}])
             return
         count = self.memory.questions_per_read
         if self.store.questions_used() + count > self.max_questions:
             raise LimitReached
+        live = self.memory.mode == "live"
+        new = [record for record in records if not record["synced"]]
         try:
-            new = [record for record in records if not record["synced"]]
+            source = "retain" if live else "sample"
+            self._step(pid, "save", "Saving records to Hindsight" if live
+                       else "Using the sample records", source=source)
             await self.memory.sync(patient, new)
-            if self.memory.mode == "live":
+            if live:
                 self.store.mark_synced(record["id"] for record in new)
+            self._step(pid, "save", "Saved records to Hindsight" if live
+                       else "Used the sample records", "done",
+                       (f"{len(new)} new of {len(records)} records. Each keeps its own id, "
+                        "so nothing is stored twice.") if live
+                       else "Practice mode. Nothing is sent to Hindsight.", source=source)
             if not self.store.reserve_questions(count, self.max_questions):
                 raise LimitReached
+            source = "reflect" if live else "sample"
+            self._step(pid, "ask", "Asking Hindsight twice: what harmed this patient?"
+                       if live else "Reading the sample answers", source=source)
             answers = [asdict(answer) for answer in
                        await self.memory.read_history(patient, records)]
+            found = [len(a["events"]) for a in answers if not a["error"]]
+            failed = [a["error"] for a in answers if a["error"]]
+            if failed and not found:
+                self._step(pid, "ask", "Hindsight could not answer", "failed", failed[0],
+                           source)
+            else:
+                def said(n):
+                    return f"{n} past {'event' if n == 1 else 'events'}"
+                detail = (" ".join(f"Answer {i} found {said(n)}." for i, n in enumerate(found, 1))
+                          if len(found) > 1 else f"Found {said(found[0])}.")
+                self._step(pid, "ask", "Hindsight answered" if live
+                           else "Read the sample answers", "done",
+                           detail + (f" One answer failed: {failed[0]}" if failed else ""),
+                           source)
         except MemoryUnavailable as error:
+            doing = next((s for s in self._traces[pid]["steps"] if s["state"] == "doing"), None)
+            self._step(pid, doing["key"] if doing else "ask", "Hindsight could not be used",
+                       "failed", str(error))
             answers = [{"events": [], "memories": [], "error": str(error)}]
         if all(answer["error"] for answer in answers):
             # A failed read must not erase warnings that were already found.
-            old = self.store.history(patient["id"])
+            old = self.store.history(pid)
             answers += [a for a in old["answers"] if not a["error"]] if old else []
-        self.store.save_history(patient["id"], patient["version"], answers)
+        self.store.save_history(pid, patient["version"], answers)
         failed = next((a["error"] for a in answers if a["error"]), "")
-        self.store.log(patient["id"], "App",
+        self.store.log(pid, "App",
                        f"Could not read all of the memory. {failed}" if failed
                        else "Read this patient's memory")
+        if not failed:
+            self._step(pid, "check", "Checking every event against the original record",
+                       source="code")
+            grounded = self._history(patient, records)
+            events = {event_key(e): e for a in grounded["answers"] for e in a["events"]}
+            traced = sum(1 for e in events.values() if e.get("record_id"))
+            dated = sum(1 for e in events.values() if e.get("date_confirmed"))
+            self._step(pid, "check", "Checked every event against the original record",
+                       "done", "No past events to check." if not events else
+                       f"{traced} of {len(events)} traced to a record, {dated} with the "
+                       "date confirmed. Code decides what counts, not the model.",
+                       "code")
 
     @staticmethod
     def _is_current(patient, history):
